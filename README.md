@@ -22,6 +22,7 @@
 | `src/utils/entries.js` | Дневник и транзакции по месяцам |
 | `src/data/constants.js` | Столпы, сложности задач, достижения, магазин |
 | `firestore.rules` | Правила доступа к базе |
+| `scripts/make_icon.py` | Генератор пиксельной иконки: `python scripts/make_icon.py public` |
 | `functions/` | Утренние push-уведомления (нужен тариф Blaze, сейчас не задеплоено) |
 
 ## Данные в Firestore
