@@ -5,12 +5,26 @@ import { BAD_HABITS, PILLARS, TASK_DIFFICULTIES } from "../data/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
+import {
+  WEEKDAYS,
+  cleanDays,
+  isScheduledOn,
+  repeatOf,
+  scheduleLabel,
+} from "../utils/schedule";
+
+const REPEAT_OPTIONS = [
+  { id: "daily", label: "Каждый день" },
+  { id: "weekdays", label: "По дням" },
+  { id: "once", label: "Разово" },
+];
 
 export default function NewTasks() {
   const {
     user,
     habits,
     addHabit,
+    updateHabit,
     completeHabit,
     deleteHabit,
     applyPenalty,
@@ -21,7 +35,11 @@ export default function NewTasks() {
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskPillar, setNewTaskPillar] = useState("physical");
   const [newTaskDiff, setNewTaskDiff] = useState("focus");
+  const [newTaskRepeat, setNewTaskRepeat] = useState("daily");
+  const [newTaskDays, setNewTaskDays] = useState([]);
+  const [editingId, setEditingId] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showOtherDays, setShowOtherDays] = useState(false);
   const [showDrainSection, setShowDrainSection] = useState(false);
 
   const isLight = theme === "light";
@@ -37,9 +55,13 @@ export default function NewTasks() {
     coral: "#FB7185",
   };
 
-  const activeTasks = habits.filter((h) => !h.isCompleted);
-  const completedTasks = habits.filter((h) => h.isCompleted);
-  const totalTasks = habits.length;
+  // Сегодня показываем только задачи, запланированные на этот день недели.
+  const today = new Date();
+  const todayTasks = habits.filter((h) => isScheduledOn(h, today));
+  const otherDayTasks = habits.filter((h) => !isScheduledOn(h, today));
+  const activeTasks = todayTasks.filter((h) => !h.isCompleted);
+  const completedTasks = todayTasks.filter((h) => h.isCompleted);
+  const totalTasks = todayTasks.length;
   const progressPercent =
     totalTasks === 0
       ? 0
@@ -53,8 +75,8 @@ export default function NewTasks() {
       (task.stat === "int"
         ? "mental"
         : task.stat === "end"
-        ? "energy"
-        : "physical");
+          ? "energy"
+          : "physical");
     return PILLARS.find((p) => p.id === pillarId) || PILLARS[0];
   };
 
@@ -65,12 +87,65 @@ export default function NewTasks() {
     );
   };
 
+  const openAddForm = () => {
+    setEditingId(null);
+    setNewTaskTitle("");
+    setNewTaskPillar("physical");
+    setNewTaskDiff("focus");
+    setNewTaskRepeat("daily");
+    setNewTaskDays([]);
+    setShowAddForm(true);
+  };
+
+  const openEditForm = (task) => {
+    setEditingId(task.id);
+    setNewTaskTitle(task.title || "");
+    setNewTaskPillar(resolvePillar(task).id);
+    setNewTaskDiff(resolveDiff(task).id);
+    setNewTaskRepeat(repeatOf(task));
+    setNewTaskDays(cleanDays(task.days));
+    setShowAddForm(true);
+  };
+
+  const closeForm = () => {
+    setShowAddForm(false);
+    setEditingId(null);
+  };
+
+  const toggleDay = (dayId) => {
+    setNewTaskDays((prev) =>
+      prev.includes(dayId) ? prev.filter((d) => d !== dayId) : [...prev, dayId],
+    );
+  };
+
   const handleAddTask = (e) => {
     e.preventDefault();
     if (newTaskTitle.trim() === "") return;
-    addHabit(newTaskTitle, newTaskPillar, newTaskDiff);
+    const schedule = { repeat: newTaskRepeat, days: newTaskDays };
+    const ok = editingId
+      ? updateHabit(editingId, {
+          title: newTaskTitle,
+          pillar: newTaskPillar,
+          difficulty: newTaskDiff,
+          ...schedule,
+        })
+      : addHabit(newTaskTitle, newTaskPillar, newTaskDiff, schedule);
+    if (ok === false) return;
     setNewTaskTitle("");
-    setShowAddForm(false);
+    closeForm();
+  };
+
+  const smallBtn = {
+    background: "transparent",
+    border: "none",
+    padding: "6px",
+    cursor: "pointer",
+    color: c.muted,
+    opacity: 0.6,
+    display: "flex",
+    alignItems: "center",
+    fontSize: "15px",
+    lineHeight: 1,
   };
 
   return (
@@ -191,7 +266,9 @@ export default function NewTasks() {
               borderRadius: "20px",
               padding: "18px",
               border: `1px solid ${c.border}`,
-              boxShadow: isLight ? "0 8px 24px rgba(15, 23, 42, 0.025)" : "none",
+              boxShadow: isLight
+                ? "0 8px 24px rgba(15, 23, 42, 0.025)"
+                : "none",
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -290,7 +367,7 @@ export default function NewTasks() {
           Задачи{activeTasks.length > 0 ? ` · ${activeTasks.length}` : ""}
         </span>
         <button
-          onClick={() => setShowAddForm(true)}
+          onClick={openAddForm}
           style={{
             background: c.success,
             color: "#0E1116",
@@ -337,7 +414,26 @@ export default function NewTasks() {
               ✨ Всё сделано. Отличный день!
             </motion.div>
           )}
-          {activeTasks.length === 0 && totalTasks === 0 && (
+          {activeTasks.length === 0 &&
+            totalTasks === 0 &&
+            habits.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                style={{
+                  textAlign: "center",
+                  color: c.muted,
+                  padding: "26px 20px",
+                  background: c.card,
+                  borderRadius: "20px",
+                  border: `1px dashed ${c.border}`,
+                  fontSize: "13px",
+                }}
+              >
+                На сегодня задач нет — можно отдохнуть
+              </motion.div>
+            )}
+          {activeTasks.length === 0 && habits.length === 0 && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -356,7 +452,7 @@ export default function NewTasks() {
               <div style={{ marginTop: "12px" }}>
                 <button
                   type="button"
-                  onClick={() => setShowAddForm(true)}
+                  onClick={openAddForm}
                   style={{
                     background: "rgba(16, 185, 129, 0.14)",
                     color: c.success,
@@ -452,10 +548,29 @@ export default function NewTasks() {
                     <span>
                       +{diffData.xp} XP · +{diffData.gold} 🪙
                     </span>
+                    {scheduleLabel(task) && (
+                      <span
+                        style={{
+                          background: c.softBg,
+                          padding: "2px 7px",
+                          borderRadius: "999px",
+                          fontWeight: "600",
+                        }}
+                      >
+                        {scheduleLabel(task)}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-
+                <button
+                  onClick={() => openEditForm(task)}
+                  title="Изменить задачу"
+                  aria-label={`Изменить: ${task.title}`}
+                  style={smallBtn}
+                >
+                  ✎
+                </button>
                 <button
                   onClick={() => {
                     if (window.confirm(`Удалить задачу «${task.title}»?`)) {
@@ -577,7 +692,10 @@ export default function NewTasks() {
                       color: pillarData.color,
                     }}
                   >
-                    <span title={pillarData.short} aria-label={pillarData.short}>
+                    <span
+                      title={pillarData.short}
+                      aria-label={pillarData.short}
+                    >
                       ●
                     </span>
                   </span>
@@ -585,6 +703,87 @@ export default function NewTasks() {
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* 4б. ЗАДАЧИ НА ДРУГИЕ ДНИ (СВЁРНУТО) */}
+      {otherDayTasks.length > 0 && (
+        <div style={{ marginBottom: "28px" }}>
+          <button
+            type="button"
+            onClick={() => setShowOtherDays((v) => !v)}
+            aria-expanded={showOtherDays}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: c.muted,
+              fontSize: "13px",
+              fontWeight: "600",
+              cursor: "pointer",
+              padding: "0 4px",
+              marginBottom: "10px",
+            }}
+          >
+            {showOtherDays ? "▾" : "▸"} Другие дни · {otherDayTasks.length}
+          </button>
+          {showOtherDays && (
+            <div
+              style={{ display: "flex", flexDirection: "column", gap: "8px" }}
+            >
+              {otherDayTasks.map((task) => {
+                const pillarData = resolvePillar(task);
+                return (
+                  <div
+                    key={task.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      background: c.card,
+                      padding: "12px 14px",
+                      borderRadius: "16px",
+                      border: `1px solid ${c.border}`,
+                      gap: "10px",
+                    }}
+                  >
+                    <span
+                      aria-hidden
+                      style={{ color: pillarData.color, fontSize: "11px" }}
+                    >
+                      ●
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ color: c.text, fontSize: "14px" }}>
+                        {task.title}
+                      </div>
+                      <div style={{ color: c.muted, fontSize: "11px" }}>
+                        {scheduleLabel(task)}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => openEditForm(task)}
+                      title="Изменить задачу"
+                      aria-label={`Изменить: ${task.title}`}
+                      style={smallBtn}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (window.confirm(`Удалить задачу «${task.title}»?`)) {
+                          deleteHabit(task.id);
+                        }
+                      }}
+                      title="Удалить задачу"
+                      aria-label="Удалить задачу"
+                      style={smallBtn}
+                    >
+                      <Icon name="trash" size={15} color={c.muted} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -620,8 +819,7 @@ export default function NewTasks() {
               Энергия{" "}
               <strong
                 style={{
-                  color:
-                    (user?.pillars?.energy ?? 80) < 30 ? c.coral : c.amber,
+                  color: (user?.pillars?.energy ?? 80) < 30 ? c.coral : c.amber,
                 }}
               >
                 {user?.pillars?.energy ?? user?.hp ?? 80}%
@@ -726,7 +924,7 @@ export default function NewTasks() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setShowAddForm(false)}
+            onClick={closeForm}
             style={{
               position: "fixed",
               inset: 0,
@@ -764,7 +962,7 @@ export default function NewTasks() {
                   fontWeight: "800",
                 }}
               >
-                Новая задача
+                {editingId ? "Изменить задачу" : "Новая задача"}
               </h4>
 
               <input
@@ -850,6 +1048,100 @@ export default function NewTasks() {
                 </div>
               </div>
 
+              {/* Повтор */}
+              <div style={{ marginBottom: "16px" }}>
+                <div
+                  style={{
+                    color: c.muted,
+                    fontSize: "12px",
+                    marginBottom: "8px",
+                    fontWeight: "600",
+                  }}
+                >
+                  Повтор
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    gap: "8px",
+                  }}
+                >
+                  {REPEAT_OPTIONS.map((r) => {
+                    const selected = newTaskRepeat === r.id;
+                    return (
+                      <button
+                        type="button"
+                        key={r.id}
+                        aria-pressed={selected}
+                        onClick={() => setNewTaskRepeat(r.id)}
+                        style={{
+                          padding: "10px 6px",
+                          borderRadius: "14px",
+                          cursor: "pointer",
+                          fontSize: "12px",
+                          fontWeight: "700",
+                          color: selected ? c.text : c.muted,
+                          border: `1px solid ${
+                            selected ? c.success : "transparent"
+                          }`,
+                          background: selected
+                            ? "rgba(16, 185, 129, 0.14)"
+                            : c.softBg,
+                        }}
+                      >
+                        {r.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {newTaskRepeat === "weekdays" && (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(7, 1fr)",
+                      gap: "4px",
+                      marginTop: "8px",
+                    }}
+                  >
+                    {WEEKDAYS.map((w) => {
+                      const selected = newTaskDays.includes(w.id);
+                      return (
+                        <button
+                          type="button"
+                          key={w.id}
+                          aria-pressed={selected}
+                          onClick={() => toggleDay(w.id)}
+                          style={{
+                            padding: "8px 0",
+                            borderRadius: "10px",
+                            cursor: "pointer",
+                            fontSize: "12px",
+                            fontWeight: "700",
+                            color: selected ? "#0E1116" : c.muted,
+                            border: "none",
+                            background: selected ? c.success : c.softBg,
+                          }}
+                        >
+                          {w.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {newTaskRepeat === "once" && (
+                  <div
+                    style={{
+                      color: c.muted,
+                      fontSize: "11px",
+                      marginTop: "6px",
+                    }}
+                  >
+                    Исчезнет на следующий день после выполнения
+                  </div>
+                )}
+              </div>
+
               {/* Выбор веса сложности */}
               <div style={{ marginBottom: "22px" }}>
                 <div
@@ -917,7 +1209,7 @@ export default function NewTasks() {
               <div style={{ display: "flex", gap: "10px" }}>
                 <button
                   type="button"
-                  onClick={() => setShowAddForm(false)}
+                  onClick={closeForm}
                   style={{
                     flex: 1,
                     background: c.softBg,
@@ -946,7 +1238,7 @@ export default function NewTasks() {
                     cursor: "pointer",
                   }}
                 >
-                  Добавить
+                  {editingId ? "Сохранить" : "Добавить"}
                 </button>
               </div>
             </motion.form>

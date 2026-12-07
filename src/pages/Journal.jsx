@@ -11,14 +11,25 @@ import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
 
 export default function Journal() {
-  const { journal, addJournalEntry, deleteJournalEntry, theme } =
-    useContext(GameContext);
+  const {
+    journal,
+    addJournalEntry,
+    updateJournalEntry,
+    deleteJournalEntry,
+    theme,
+  } = useContext(GameContext);
   const [text, setText] = useState("");
   const [selectedState, setSelectedState] = useState(JOURNAL_STATES[1]);
   const [selectedTrigger, setSelectedTrigger] = useState(JOURNAL_TRIGGERS[0]);
   const [showPrompts, setShowPrompts] = useState(false);
   const [showTopics, setShowTopics] = useState(false);
   const [archiveLimit, setArchiveLimit] = useState(15);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
+
+  const saveEdit = () => {
+    if (updateJournalEntry(editingId, editText) !== false) setEditingId(null);
+  };
 
   const isLight = theme === "light";
   const c = {
@@ -188,46 +199,44 @@ export default function Journal() {
           </button>
         </div>
         {showTopics && (
-        <div
-          style={{
-            display: "flex",
-            gap: "6px",
-            flexWrap: "wrap",
-            marginBottom: "12px",
-          }}
-        >
-          {JOURNAL_TRIGGERS.map((tr) => {
-            const active = selectedTrigger === tr;
-            return (
-              <button
-                key={tr}
-                type="button"
-                onClick={() => {
-                  setSelectedTrigger(tr);
-                  setShowTopics(false);
-                }}
-                style={{
-                  padding: "6px 12px",
-                  borderRadius: "999px",
-                  fontSize: "12px",
-                  fontWeight: active ? "700" : "500",
-                  cursor: "pointer",
-                  background: active ? "rgba(59, 130, 246, 0.14)" : c.softBg,
-                  color: active ? "#3B82F6" : c.muted,
-                  border: `1px solid ${active ? "#3B82F6" : "transparent"}`,
-                }}
-              >
-                {tr}
-              </button>
-            );
-          })}
-        </div>
-
+          <div
+            style={{
+              display: "flex",
+              gap: "6px",
+              flexWrap: "wrap",
+              marginBottom: "12px",
+            }}
+          >
+            {JOURNAL_TRIGGERS.map((tr) => {
+              const active = selectedTrigger === tr;
+              return (
+                <button
+                  key={tr}
+                  type="button"
+                  onClick={() => {
+                    setSelectedTrigger(tr);
+                    setShowTopics(false);
+                  }}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "999px",
+                    fontSize: "12px",
+                    fontWeight: active ? "700" : "500",
+                    cursor: "pointer",
+                    background: active ? "rgba(59, 130, 246, 0.14)" : c.softBg,
+                    color: active ? "#3B82F6" : c.muted,
+                    border: `1px solid ${active ? "#3B82F6" : "transparent"}`,
+                  }}
+                >
+                  {tr}
+                </button>
+              );
+            })}
+          </div>
         )}
 
         {/* Вопросы-подсказки: тап вставляет вопрос в запись */}
         <div style={{ marginBottom: "12px" }}>
-
           <AnimatePresence>
             {showPrompts && (
               <motion.div
@@ -351,7 +360,8 @@ export default function Journal() {
         Архив · {journal.length}
         {mentalSummary && (
           <span style={{ fontWeight: 500 }}>
-            {" "}· чаще всего «{mentalSummary.topTrigger}»
+            {" "}
+            · чаще всего «{mentalSummary.topTrigger}»
             {mentalSummary.tensionCount > 0 &&
               ` · тяжёлых дней ${mentalSummary.tensionCount}/${mentalSummary.total}`}
           </span>
@@ -427,37 +437,124 @@ export default function Journal() {
                     </span>
                   </div>
 
-                  <button
-                    aria-label="Удалить запись"
-                    onClick={() => {
-                      if (window.confirm("Удалить эту запись из Летописи?")) {
-                        deleteJournalEntry(entry.id);
-                      }
-                    }}
-                    title="Удалить запись"
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: c.muted,
-                      opacity: 0.5,
-                      cursor: "pointer",
-                      padding: "4px",
-                    }}
-                  >
-                    <Icon name="trash" size={14} color={c.muted} />
-                  </button>
+                  <div style={{ display: "flex", flexShrink: 0 }}>
+                    <button
+                      aria-label="Изменить запись"
+                      title="Изменить запись"
+                      onClick={() => {
+                        setEditingId(entry.id);
+                        setEditText(entry.text || "");
+                      }}
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: c.muted,
+                        opacity: 0.6,
+                        cursor: "pointer",
+                        padding: "4px 6px",
+                        fontSize: "14px",
+                        lineHeight: 1,
+                      }}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      aria-label="Удалить запись"
+                      onClick={() => {
+                        if (window.confirm("Удалить эту запись из Летописи?")) {
+                          deleteJournalEntry(entry.id);
+                        }
+                      }}
+                      title="Удалить запись"
+                      style={{
+                        background: "transparent",
+                        border: "none",
+                        color: c.muted,
+                        opacity: 0.5,
+                        cursor: "pointer",
+                        padding: "4px",
+                      }}
+                    >
+                      <Icon name="trash" size={14} color={c.muted} />
+                    </button>
+                  </div>
                 </div>
 
-                <div
-                  style={{
-                    color: c.text,
-                    fontSize: "14px",
-                    lineHeight: "1.65",
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
-                  {entry.text}
-                </div>
+                {editingId === entry.id ? (
+                  <div>
+                    <textarea
+                      autoFocus
+                      aria-label="Текст записи"
+                      value={editText}
+                      maxLength={LIMITS.journal}
+                      onChange={(e) => setEditText(e.target.value)}
+                      rows={4}
+                      style={{
+                        width: "100%",
+                        padding: "12px 14px",
+                        borderRadius: "14px",
+                        background: c.softBg,
+                        border: `1px solid ${c.border}`,
+                        color: c.text,
+                        fontSize: "14px",
+                        lineHeight: "1.55",
+                        resize: "vertical",
+                        outline: "none",
+                      }}
+                    />
+                    <div
+                      style={{ display: "flex", gap: "8px", marginTop: "8px" }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        style={{
+                          flex: 1,
+                          background: c.softBg,
+                          color: c.muted,
+                          border: "none",
+                          borderRadius: "12px",
+                          padding: "10px",
+                          fontWeight: 600,
+                          fontSize: "13px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Отмена
+                      </button>
+                      <button
+                        type="button"
+                        onClick={saveEdit}
+                        disabled={!editText.trim()}
+                        style={{
+                          flex: 2,
+                          background: "#10B981",
+                          color: "#0E1116",
+                          border: "none",
+                          borderRadius: "12px",
+                          padding: "10px",
+                          fontWeight: 700,
+                          fontSize: "13px",
+                          cursor: "pointer",
+                          opacity: editText.trim() ? 1 : 0.5,
+                        }}
+                      >
+                        Сохранить
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      color: c.text,
+                      fontSize: "14px",
+                      lineHeight: "1.65",
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {entry.text}
+                  </div>
+                )}
               </motion.div>
             );
           })}

@@ -173,42 +173,39 @@ export const BAD_HABITS = [
   },
 ];
 
-export const INITIAL_MARATHONS = [
+// Шаблоны для формы «Новая цель». Новые пользователи начинают с пустого списка.
+export const GOAL_TEMPLATES = [
   {
-    id: "frontend_master",
-    title: "Инженерный фокус: Frontend (60 дней)",
-    desc: "Ежедневная практика архитектуры, чистого кода и проектирования интерфейсов.",
-    progress: 0,
-    maxProgress: 60,
-    xpPerStep: 40,
-    finalXp: 1500,
-    finalGold: 500,
-    icon: "💻",
-    pillar: "mental",
-  },
-  {
-    id: "clean_code",
-    title: "Алгоритмы и Системный дизайн (60 дней)",
-    desc: "Разбор сложных задач, оптимизация структуры данных и работа без отвлечений.",
-    progress: 0,
-    maxProgress: 60,
-    xpPerStep: 50,
-    finalXp: 2000,
-    finalGold: 700,
-    icon: "🧠",
-    pillar: "mental",
-  },
-  {
-    id: " athletic_base",
-    title: "Физическая форма и Режим (45 дней)",
-    desc: "Силовые тренировки, контроль сна и дисциплина восстановления.",
-    progress: 0,
-    maxProgress: 45,
-    xpPerStep: 35,
-    finalXp: 1200,
-    finalGold: 450,
-    icon: "🏋️",
+    id: "sport",
+    icon: "🏃",
+    title: "30 дней спорта",
+    desc: "Тренировка или прогулка от 20 минут",
+    days: 30,
     pillar: "physical",
+  },
+  {
+    id: "reading",
+    icon: "📚",
+    title: "Читать каждый день",
+    desc: "10 страниц книги",
+    days: 30,
+    pillar: "mental",
+  },
+  {
+    id: "language",
+    icon: "🗣️",
+    title: "Иностранный язык",
+    desc: "15 минут практики",
+    days: 60,
+    pillar: "mental",
+  },
+  {
+    id: "sleep",
+    icon: "😴",
+    title: "Режим сна",
+    desc: "Лечь до 23:30",
+    days: 21,
+    pillar: "energy",
   },
 ];
 

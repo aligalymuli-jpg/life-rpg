@@ -13,6 +13,7 @@ export const SYNC_FIELDS = [
   "boss",
   "tutorials",
   "financialGoals",
+  "financeSettings",
   "fcmToken",
   "playerName",
   "playerEmail",

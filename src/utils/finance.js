@@ -3,6 +3,44 @@
 
 export const ACCOUNTS = ["Каспи", "Фридом", "Халык", "Наличными", "Другое"];
 export const FALLBACK_ACCOUNT = "Другое";
+export const CURRENCIES = ["₸", "₽", "$", "€", "сом", "сум"];
+export const DEFAULT_CURRENCY = "₸";
+export const MAX_ACCOUNTS = 10;
+export const ACCOUNT_NAME_MAX = 24;
+
+// Свои счета пользователя: уникальные непустые имена, «Другое» всегда есть и стоит последним.
+export function cleanAccounts(list) {
+  const seen = new Set();
+  const result = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const name = String(raw ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, ACCOUNT_NAME_MAX);
+    const key = name.toLowerCase();
+    if (!name || name === FALLBACK_ACCOUNT || seen.has(key)) continue;
+    seen.add(key);
+    result.push(name);
+  }
+  return [...result.slice(0, MAX_ACCOUNTS - 1), FALLBACK_ACCOUNT];
+}
+
+// Настройки Казны из документа пользователя (или значения по умолчанию).
+export function normalizeFinanceSettings(value) {
+  const accounts =
+    Array.isArray(value?.accounts) && value.accounts.length > 0
+      ? cleanAccounts(value.accounts)
+      : [...ACCOUNTS];
+  const currency = CURRENCIES.includes(value?.currency)
+    ? value.currency
+    : DEFAULT_CURRENCY;
+  return { accounts, currency };
+}
+
+// 12345.5 → «12 345,5 ₸»
+export function formatMoney(value, currency = DEFAULT_CURRENCY) {
+  return `${(Number(value) || 0).toLocaleString("ru-RU")} ${currency}`;
+}
 
 // Типы операций:
 //   income  — доход (+ к счёту)
@@ -15,8 +53,8 @@ const toCents = (val) => Math.round((Number(val) || 0) * 100);
 const fromCents = (cents) => cents / 100;
 
 // Счёт операции; неизвестные и пустые попадают в «Другое», а не теряются.
-export function accountOf(t) {
-  return ACCOUNTS.includes(t?.account) ? t.account : FALLBACK_ACCOUNT;
+export function accountOf(t, accounts = ACCOUNTS) {
+  return accounts.includes(t?.account) ? t.account : FALLBACK_ACCOUNT;
 }
 
 export function signOf(t) {
@@ -26,7 +64,7 @@ export function signOf(t) {
 export function computeBalances(transactions, accounts = ACCOUNTS) {
   const sums = Object.fromEntries(accounts.map((a) => [a, 0]));
   for (const t of transactions || []) {
-    const acc = accountOf(t);
+    const acc = accountOf(t, accounts);
     if (!(acc in sums)) continue;
     sums[acc] += signOf(t) * toCents(t.amount);
   }

@@ -1,7 +1,10 @@
 import { useState, useContext, useMemo, useEffect } from "react";
 import { GameContext, toMoney } from "../context/GameContext";
 import {
-  ACCOUNTS,
+  ACCOUNT_NAME_MAX,
+  CURRENCIES,
+  FALLBACK_ACCOUNT,
+  MAX_ACCOUNTS,
   computeBalances,
   expenseByCategory,
   filterByPeriod,
@@ -65,14 +68,25 @@ export default function Finance() {
     addFinancialGoal,
     updateFinancialGoal,
     deleteFinancialGoal,
+    editFinancialGoal,
+    updateTransaction,
+    financeSettings,
+    addAccount,
+    removeAccount,
+    setCurrency,
     theme,
   } = useContext(GameContext);
+  const { accounts, currency: cur } = financeSettings;
 
   const [tab, setTab] = useState("add");
   const [type, setType] = useState("expense");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState(CATEGORIES.expense[0].id);
-  const [account, setAccount] = useState("Каспи");
+  const [accountChoice, setAccount] = useState(null);
+  // Выбранный счёт; если его удалили — первый из списка.
+  const account = accounts.includes(accountChoice)
+    ? accountChoice
+    : accounts[0];
   const [note, setNote] = useState("");
   const [justSaved, setJustSaved] = useState("");
   const [historyLimit, setHistoryLimit] = useState(20);
@@ -87,7 +101,16 @@ export default function Finance() {
   const [goalTitle, setGoalTitle] = useState("");
   const [goalTarget, setGoalTarget] = useState("");
   const [depositAmount, setDepositAmount] = useState({});
-  const [depositAccount, setDepositAccount] = useState("Каспи");
+  const [depositChoice, setDepositAccount] = useState(null);
+  const depositAccount =
+    depositChoice === "Без списания" || accounts.includes(depositChoice)
+      ? depositChoice
+      : accounts[0];
+  const [newAccountName, setNewAccountName] = useState("");
+  const [editingGoalId, setEditingGoalId] = useState(null);
+  const [goalDraft, setGoalDraft] = useState({ title: "", target: "" });
+  const [editingTxId, setEditingTxId] = useState(null);
+  const [txDraft, setTxDraft] = useState({});
 
   const isLight = theme === "light";
   const c = {
@@ -110,7 +133,7 @@ export default function Finance() {
     setAmount("");
     setNote("");
     setJustSaved(
-      `${type === "income" ? "+" : "−"}${cleanAmt.toLocaleString()} ₸ • ${finalCat} (${account})`,
+      `${type === "income" ? "+" : "−"}${cleanAmt.toLocaleString()} ${cur} • ${finalCat} (${account})`,
     );
   };
 
@@ -137,8 +160,8 @@ export default function Finance() {
   // 1. Точный баланс по каждой карте с учетом отложенных в фонды денег ('reserve')
   // Неизвестные счета попадают в «Другое», возвраты из копилок — в плюс.
   const accountBalances = useMemo(
-    () => computeBalances(transactions),
-    [transactions],
+    () => computeBalances(transactions, accounts),
+    [transactions, accounts],
   );
 
   const totalLiquidCash = useMemo(
@@ -164,13 +187,19 @@ export default function Finance() {
     return filterByPeriod(transactions, period, new Date(y, m, d));
   }, [transactions, period, nowKey]);
 
-  const totalIncome = useMemo(() => sumByType(filteredTx, "income"), [filteredTx]);
+  const totalIncome = useMemo(
+    () => sumByType(filteredTx, "income"),
+    [filteredTx],
+  );
   const totalExpense = useMemo(
     () => sumByType(filteredTx, "expense"),
     [filteredTx],
   );
   // Чистый перевод в копилки за период: переводы минус возвраты из закрытых фондов.
-  const totalReservedPeriod = useMemo(() => netReserved(filteredTx), [filteredTx]);
+  const totalReservedPeriod = useMemo(
+    () => netReserved(filteredTx),
+    [filteredTx],
+  );
 
   const netFlow = toMoney(totalIncome - totalExpense - totalReservedPeriod);
 
@@ -185,9 +214,9 @@ export default function Finance() {
       list.push({
         tag: "Темп трат",
         color: c.blue,
-        text: `Средний расход: ${dailyBurn.toLocaleString()} ₸/день (~${(
+        text: `Средний расход: ${dailyBurn.toLocaleString()} ${cur}/день (~${(
           dailyBurn * 30
-        ).toLocaleString()} ₸ за месяц).`,
+        ).toLocaleString()} ${cur} за месяц).`,
       });
     }
 
@@ -197,7 +226,7 @@ export default function Finance() {
       list.push({
         tag: share > 40 ? "Обрати внимание" : "Главная статья",
         color: share > 40 ? c.amber : c.green,
-        text: `«${topCat.name}» занимает ${share}% расходов (${topCat.value.toLocaleString()} ₸).`,
+        text: `«${topCat.name}» занимает ${share}% расходов (${topCat.value.toLocaleString()} ${cur}).`,
       });
     }
 
@@ -212,10 +241,10 @@ export default function Finance() {
           savedRate >= 0
             ? `Удалось сохранить ${savedRate}% от доходов (${toMoney(
                 totalIncome - totalExpense,
-              ).toLocaleString()} ₸).`
+              ).toLocaleString()} ${cur}).`
             : `Траты превысили доходы периода на ${Math.abs(
                 toMoney(totalIncome - totalExpense),
-              ).toLocaleString()} ₸.`,
+              ).toLocaleString()} ${cur}.`,
       });
     }
 
@@ -226,6 +255,7 @@ export default function Finance() {
     pieData,
     period,
     nowKey,
+    cur,
     c.blue,
     c.amber,
     c.green,
@@ -237,6 +267,53 @@ export default function Finance() {
     { name: "Расход", value: totalExpense, fill: c.red },
     { name: "В копилки", value: totalReservedPeriod, fill: c.blue },
   ];
+
+  const handleAddAccount = (e) => {
+    e.preventDefault();
+    if (!newAccountName.trim()) return;
+    if (addAccount(newAccountName)) setNewAccountName("");
+  };
+
+  const startGoalEdit = (goal) => {
+    setEditingGoalId(goal.id);
+    setGoalDraft({
+      title: goal.title || "",
+      target: String(toMoney(goal.target)),
+    });
+  };
+
+  const saveGoalEdit = (e) => {
+    e.preventDefault();
+    if (editFinancialGoal(editingGoalId, goalDraft) !== false)
+      setEditingGoalId(null);
+  };
+
+  const startTxEdit = (t) => {
+    setEditingTxId(t.id);
+    setTxDraft({
+      type: t.type,
+      amount: String(toMoney(t.amount)),
+      category: t.category || "Другое",
+      account: accounts.includes(t.account) ? t.account : FALLBACK_ACCOUNT,
+      note: t.note || "",
+    });
+  };
+
+  const saveTxEdit = (e) => {
+    e.preventDefault();
+    if (updateTransaction(editingTxId, txDraft) !== false) setEditingTxId(null);
+  };
+
+  const iconBtn = {
+    background: "none",
+    border: "none",
+    color: c.muted,
+    opacity: 0.6,
+    fontSize: "14px",
+    cursor: "pointer",
+    padding: "2px 4px",
+    lineHeight: 1,
+  };
 
   const inputStyle = {
     width: "100%",
@@ -298,7 +375,7 @@ export default function Finance() {
               wordBreak: "break-word",
             }}
           >
-            {totalLiquidCash.toLocaleString()} ₸
+            {totalLiquidCash.toLocaleString()} {cur}
           </div>
         </div>
         <div
@@ -322,7 +399,7 @@ export default function Finance() {
               wordBreak: "break-word",
             }}
           >
-            {totalReservedInGoals.toLocaleString()} ₸
+            {totalReservedInGoals.toLocaleString()} {cur}
           </div>
         </div>
       </div>
@@ -450,7 +527,7 @@ export default function Finance() {
                 max={LIMITS.money}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0 ₸"
+                placeholder={`0 ${cur}`}
                 style={{
                   ...inputStyle,
                   fontSize: "26px",
@@ -524,7 +601,7 @@ export default function Finance() {
                   marginBottom: "16px",
                 }}
               >
-                {ACCOUNTS.map((acc) => {
+                {accounts.map((acc) => {
                   const active = account === acc;
                   return (
                     <button
@@ -703,9 +780,35 @@ export default function Finance() {
                       fontSize: "12px",
                       color: c.muted,
                       marginBottom: "4px",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "6px",
                     }}
                   >
-                    {acc.name}
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {acc.name}
+                    </span>
+                    {acc.name !== FALLBACK_ACCOUNT && acc.sum === 0 && (
+                      <button
+                        type="button"
+                        aria-label={`Удалить счёт ${acc.name}`}
+                        title="Удалить пустой счёт"
+                        onClick={() => {
+                          if (window.confirm(`Удалить счёт «${acc.name}»?`)) {
+                            removeAccount(acc.name);
+                          }
+                        }}
+                        style={{ ...iconBtn, fontSize: "12px", padding: 0 }}
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                   <div
                     style={{
@@ -715,10 +818,83 @@ export default function Finance() {
                       wordBreak: "break-word",
                     }}
                   >
-                    {acc.sum.toLocaleString()} ₸
+                    {acc.sum.toLocaleString()} {cur}
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: "8px",
+                flexWrap: "wrap",
+                alignItems: "center",
+                marginBottom: "22px",
+              }}
+            >
+              {accounts.length < MAX_ACCOUNTS && (
+                <form
+                  onSubmit={handleAddAccount}
+                  style={{ display: "flex", gap: "8px", flex: "1 1 200px" }}
+                >
+                  <input
+                    type="text"
+                    aria-label="Название нового счёта"
+                    placeholder="Новый счёт"
+                    maxLength={ACCOUNT_NAME_MAX}
+                    value={newAccountName}
+                    onChange={(e) => setNewAccountName(e.target.value)}
+                    style={{ ...inputStyle, padding: "10px 14px" }}
+                  />
+                  <button
+                    type="submit"
+                    style={{
+                      background: c.softBg,
+                      color: c.text,
+                      border: "none",
+                      borderRadius: "12px",
+                      padding: "0 14px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    + Счёт
+                  </button>
+                </form>
+              )}
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  fontSize: "12px",
+                  color: c.muted,
+                }}
+              >
+                Валюта
+                <select
+                  value={cur}
+                  onChange={(e) => setCurrency(e.target.value)}
+                  style={{
+                    background: c.softBg,
+                    color: c.text,
+                    border: "none",
+                    borderRadius: "10px",
+                    padding: "8px 10px",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    outline: "none",
+                  }}
+                >
+                  {CURRENCIES.map((cc) => (
+                    <option key={cc} value={cc}>
+                      {cc}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
             <div
@@ -761,7 +937,7 @@ export default function Finance() {
                 />
                 <input
                   type="number"
-                  placeholder="Цель ₸"
+                  placeholder={`Цель ${cur}`}
                   inputMode="decimal"
                   min="1"
                   max={LIMITS.money}
@@ -813,7 +989,7 @@ export default function Finance() {
                     outline: "none",
                   }}
                 >
-                  {ACCOUNTS.map((a) => (
+                  {accounts.map((a) => (
                     <option key={a} value={a}>
                       {a}
                     </option>
@@ -857,34 +1033,136 @@ export default function Finance() {
                         <strong style={{ color: c.text, fontSize: "14px" }}>
                           {goal.title}
                         </strong>
-                        <button
-                          aria-label={`Удалить копилку ${goal.title}`}
-                          title="Удалить копилку"
-                          onClick={() => {
-                            const saved = toMoney(goal.current);
-                            const noReturn = depositAccount === "Без списания";
-                            const msg =
-                              saved > 0
-                                ? noReturn
-                                  ? `Удалить копилку «${goal.title}»?
-Выбрано «Без списания»: ${saved.toLocaleString()} ₸ не вернутся ни на один счёт.`
-                                  : `Удалить копилку «${goal.title}»?
-${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}».`
-                                : `Удалить копилку «${goal.title}»?`;
-                            if (window.confirm(msg)) {
-                              deleteFinancialGoal(goal.id, depositAccount);
-                            }
-                          }}
+                        <div style={{ display: "flex", gap: "4px" }}>
+                          <button
+                            type="button"
+                            aria-label={`Изменить копилку ${goal.title}`}
+                            title="Изменить копилку"
+                            onClick={() => startGoalEdit(goal)}
+                            style={iconBtn}
+                          >
+                            ✎
+                          </button>
+                          <button
+                            aria-label={`Удалить копилку ${goal.title}`}
+                            title="Удалить копилку"
+                            onClick={() => {
+                              const saved = toMoney(goal.current);
+                              const noReturn =
+                                depositAccount === "Без списания";
+                              const msg =
+                                saved > 0
+                                  ? noReturn
+                                    ? `Удалить копилку «${goal.title}»?
+Выбрано «Без списания»: ${saved.toLocaleString()} ${cur} не вернутся ни на один счёт.`
+                                    : `Удалить копилку «${goal.title}»?
+${saved.toLocaleString()} ${cur} вернутся на счёт «${depositAccount}».`
+                                  : `Удалить копилку «${goal.title}»?`;
+                              if (window.confirm(msg)) {
+                                deleteFinancialGoal(goal.id, depositAccount);
+                              }
+                            }}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              color: c.muted,
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Icon name="trash" size={14} color={c.muted} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {editingGoalId === goal.id && (
+                        <form
+                          onSubmit={saveGoalEdit}
                           style={{
-                            background: "none",
-                            border: "none",
-                            color: c.muted,
-                            cursor: "pointer",
+                            display: "flex",
+                            gap: "8px",
+                            flexWrap: "wrap",
+                            marginBottom: "10px",
                           }}
                         >
-                          <Icon name="trash" size={14} color={c.muted} />
-                        </button>
-                      </div>
+                          <input
+                            type="text"
+                            aria-label="Название копилки"
+                            value={goalDraft.title}
+                            maxLength={LIMITS.title}
+                            onChange={(e) =>
+                              setGoalDraft({
+                                ...goalDraft,
+                                title: e.target.value,
+                              })
+                            }
+                            style={{
+                              ...inputStyle,
+                              background: c.card,
+                              flex: "2 1 140px",
+                            }}
+                            required
+                          />
+                          <input
+                            type="number"
+                            aria-label="Цель копилки"
+                            inputMode="decimal"
+                            min="1"
+                            max={LIMITS.money}
+                            value={goalDraft.target}
+                            onChange={(e) =>
+                              setGoalDraft({
+                                ...goalDraft,
+                                target: e.target.value,
+                              })
+                            }
+                            style={{
+                              ...inputStyle,
+                              background: c.card,
+                              flex: "1 1 90px",
+                            }}
+                            required
+                          />
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: "6px",
+                              flex: "1 1 100%",
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setEditingGoalId(null)}
+                              style={{
+                                flex: 1,
+                                background: c.card,
+                                color: c.muted,
+                                border: "none",
+                                borderRadius: "12px",
+                                padding: "10px",
+                                fontWeight: 600,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Отмена
+                            </button>
+                            <button
+                              type="submit"
+                              style={{
+                                flex: 2,
+                                background: c.green,
+                                color: "#0E1116",
+                                border: "none",
+                                borderRadius: "12px",
+                                padding: "10px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Сохранить
+                            </button>
+                          </div>
+                        </form>
+                      )}
 
                       <div
                         style={{
@@ -897,11 +1175,12 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                         }}
                       >
                         <span style={{ color: c.green }}>
-                          {toMoney(goal.current).toLocaleString()} ₸ ({percent}
+                          {toMoney(goal.current).toLocaleString()} {cur} (
+                          {percent}
                           %)
                         </span>
                         <span>
-                          из {toMoney(goal.target).toLocaleString()} ₸
+                          из {toMoney(goal.target).toLocaleString()} {cur}
                         </span>
                       </div>
 
@@ -1082,7 +1361,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                     wordBreak: "break-word",
                   }}
                 >
-                  +{totalIncome.toLocaleString()} ₸
+                  +{totalIncome.toLocaleString()} {cur}
                 </div>
               </div>
               <div
@@ -1111,7 +1390,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                     wordBreak: "break-word",
                   }}
                 >
-                  −{totalExpense.toLocaleString()} ₸
+                  −{totalExpense.toLocaleString()} {cur}
                 </div>
               </div>
               <div
@@ -1140,7 +1419,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                     wordBreak: "break-word",
                   }}
                 >
-                  {netFlow.toLocaleString()} ₸
+                  {netFlow.toLocaleString()} {cur}
                 </div>
               </div>
             </div>
@@ -1363,7 +1642,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                             </span>
                           </span>
                           <strong style={{ color: c.text, flexShrink: 0 }}>
-                            {entry.value.toLocaleString()} ₸
+                            {entry.value.toLocaleString()} {cur}
                           </strong>
                         </div>
                       );
@@ -1386,93 +1665,277 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
             <div
               style={{ display: "flex", flexDirection: "column", gap: "8px" }}
             >
-              {filteredTx.slice(0, historyLimit).map((t) => (
-                <div
-                  key={t.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    background: c.card,
-                    padding: "14px 16px",
-                    borderRadius: "16px",
-                    border: `1px solid ${c.border}`,
-                    gap: "10px",
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        color: c.text,
-                        fontWeight: "600",
-                        fontSize: "14px",
-                      }}
-                    >
-                      {t.category}
-                    </div>
-                    <div
-                      style={{
-                        color: c.muted,
-                        fontSize: "12px",
-                        marginTop: "2px",
-                        wordBreak: "break-word",
-                      }}
-                    >
-                      {t.account} •{" "}
-                      {new Date(t.date).toLocaleDateString("ru-RU")}{" "}
-                      {t.note && `• ${t.note}`}
-                    </div>
-                  </div>
-                  <div
+              {filteredTx.slice(0, historyLimit).map((t) =>
+                editingTxId === t.id ? (
+                  <form
+                    key={t.id}
+                    onSubmit={saveTxEdit}
                     style={{
+                      background: c.card,
+                      padding: "14px",
+                      borderRadius: "16px",
+                      border: `1px solid ${c.green}`,
                       display: "flex",
-                      alignItems: "center",
-                      gap: "10px",
-                      flexShrink: 0,
+                      flexDirection: "column",
+                      gap: "8px",
                     }}
                   >
-                    <span
+                    {t.type === "reserve" || t.type === "release" ? (
+                      <div style={{ color: c.muted, fontSize: "12px" }}>
+                        {t.category} · {toMoney(t.amount).toLocaleString()}{" "}
+                        {cur}. У перевода в копилку меняется только заметка.
+                      </div>
+                    ) : (
+                      <>
+                        <div style={{ display: "flex", gap: "6px" }}>
+                          {["expense", "income"].map((ty) => (
+                            <button
+                              type="button"
+                              key={ty}
+                              aria-pressed={txDraft.type === ty}
+                              onClick={() =>
+                                setTxDraft({
+                                  ...txDraft,
+                                  type: ty,
+                                  category: CATEGORIES[ty].some(
+                                    (cat) => cat.id === txDraft.category,
+                                  )
+                                    ? txDraft.category
+                                    : CATEGORIES[ty][0].id,
+                                })
+                              }
+                              style={{
+                                flex: 1,
+                                padding: "8px",
+                                borderRadius: "10px",
+                                border: "none",
+                                cursor: "pointer",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                background:
+                                  txDraft.type === ty
+                                    ? ty === "income"
+                                      ? "rgba(16, 185, 129, 0.16)"
+                                      : "rgba(251, 113, 133, 0.16)"
+                                    : c.softBg,
+                                color:
+                                  txDraft.type === ty
+                                    ? ty === "income"
+                                      ? c.green
+                                      : c.red
+                                    : c.muted,
+                              }}
+                            >
+                              {ty === "income" ? "Доход" : "Расход"}
+                            </button>
+                          ))}
+                        </div>
+                        <input
+                          type="number"
+                          aria-label="Сумма"
+                          inputMode="decimal"
+                          min="0"
+                          max={LIMITS.money}
+                          value={txDraft.amount}
+                          onChange={(e) =>
+                            setTxDraft({ ...txDraft, amount: e.target.value })
+                          }
+                          style={inputStyle}
+                          required
+                        />
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <select
+                            aria-label="Категория"
+                            value={txDraft.category}
+                            onChange={(e) =>
+                              setTxDraft({
+                                ...txDraft,
+                                category: e.target.value,
+                              })
+                            }
+                            style={{ ...inputStyle, padding: "10px 12px" }}
+                          >
+                            {[
+                              ...CATEGORIES[
+                                txDraft.type === "income" ? "income" : "expense"
+                              ].map((cat) => cat.id),
+                              ...(CATEGORIES[
+                                txDraft.type === "income" ? "income" : "expense"
+                              ].some((cat) => cat.id === txDraft.category)
+                                ? []
+                                : [txDraft.category]),
+                            ].map((id) => (
+                              <option key={id} value={id}>
+                                {id}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Счёт"
+                            value={txDraft.account}
+                            onChange={(e) =>
+                              setTxDraft({
+                                ...txDraft,
+                                account: e.target.value,
+                              })
+                            }
+                            style={{ ...inputStyle, padding: "10px 12px" }}
+                          >
+                            {accounts.map((a) => (
+                              <option key={a} value={a}>
+                                {a}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </>
+                    )}
+                    <input
+                      type="text"
+                      aria-label="Заметка"
+                      placeholder="Заметка"
+                      maxLength={LIMITS.note}
+                      value={txDraft.note}
+                      onChange={(e) =>
+                        setTxDraft({ ...txDraft, note: e.target.value })
+                      }
+                      style={inputStyle}
+                    />
+                    <div style={{ display: "flex", gap: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTxId(null)}
+                        style={{
+                          flex: 1,
+                          background: c.softBg,
+                          color: c.muted,
+                          border: "none",
+                          borderRadius: "12px",
+                          padding: "10px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Отмена
+                      </button>
+                      <button
+                        type="submit"
+                        style={{
+                          flex: 2,
+                          background: c.green,
+                          color: "#0E1116",
+                          border: "none",
+                          borderRadius: "12px",
+                          padding: "10px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        Сохранить
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div
+                    key={t.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      background: c.card,
+                      padding: "14px 16px",
+                      borderRadius: "16px",
+                      border: `1px solid ${c.border}`,
+                      gap: "10px",
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          color: c.text,
+                          fontWeight: "600",
+                          fontSize: "14px",
+                        }}
+                      >
+                        {t.category}
+                      </div>
+                      <div
+                        style={{
+                          color: c.muted,
+                          fontSize: "12px",
+                          marginTop: "2px",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {t.account} •{" "}
+                        {new Date(t.date).toLocaleDateString("ru-RU")}{" "}
+                        {t.note && `• ${t.note}`}
+                      </div>
+                    </div>
+                    <div
                       style={{
-                        color:
-                          t.type === "income" || t.type === "release"
-                            ? c.green
-                            : t.type === "reserve"
-                              ? c.blue
-                              : c.text,
-                        fontWeight: "700",
-                        fontSize: "14px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "10px",
+                        flexShrink: 0,
                       }}
                     >
-                      {t.type === "income" || t.type === "release" ? "+" : "−"}
-                      {toMoney(t.amount).toLocaleString()} ₸
-                    </span>
-                    <button
-                      aria-label="Удалить запись"
-                      title="Удалить запись"
-                      onClick={() => {
-                        const label = `${t.category} • ${toMoney(t.amount).toLocaleString()} ₸`;
-                        const extra =
-                          t.goalId && t.type === "reserve"
-                            ? " Сумма вернётся на счёт и спишется из копилки."
-                            : "";
-                        if (window.confirm(`Удалить запись «${label}»?${extra}`)) {
-                          deleteTransaction(t.id);
-                        }
-                      }}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        color: c.muted,
-                        opacity: 0.5,
-                        fontSize: "14px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      ✕
-                    </button>
+                      <span
+                        style={{
+                          color:
+                            t.type === "income" || t.type === "release"
+                              ? c.green
+                              : t.type === "reserve"
+                                ? c.blue
+                                : c.text,
+                          fontWeight: "700",
+                          fontSize: "14px",
+                        }}
+                      >
+                        {t.type === "income" || t.type === "release"
+                          ? "+"
+                          : "−"}
+                        {toMoney(t.amount).toLocaleString()} {cur}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Изменить запись"
+                        title="Изменить запись"
+                        onClick={() => startTxEdit(t)}
+                        style={iconBtn}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        aria-label="Удалить запись"
+                        title="Удалить запись"
+                        onClick={() => {
+                          const label = `${t.category} • ${toMoney(t.amount).toLocaleString()} ${cur}`;
+                          const extra =
+                            t.goalId && t.type === "reserve"
+                              ? " Сумма вернётся на счёт и спишется из копилки."
+                              : "";
+                          if (
+                            window.confirm(`Удалить запись «${label}»?${extra}`)
+                          ) {
+                            deleteTransaction(t.id);
+                          }
+                        }}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          color: c.muted,
+                          opacity: 0.5,
+                          fontSize: "14px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        ✕
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ),
+              )}
               {filteredTx.length === 0 && (
                 <div
                   style={{

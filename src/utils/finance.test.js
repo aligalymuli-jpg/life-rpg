@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACCOUNTS,
+  MAX_ACCOUNTS,
   accountOf,
+  cleanAccounts,
+  normalizeFinanceSettings,
   computeBalances,
   expenseByCategory,
   filterByPeriod,
@@ -67,6 +71,41 @@ describe("finance", () => {
     expect(expenseByCategory(list)).toEqual([
       { name: "Кафе", value: 35 },
       { name: "Еда", value: 30 },
+    ]);
+  });
+});
+
+describe("свои счета и валюта", () => {
+  it("cleanAccounts: уникальные имена, «Другое» в конце, лимит", () => {
+    expect(cleanAccounts([" Kaspi ", "kaspi", "", "Другое", "Наличные"])).toEqual([
+      "Kaspi",
+      "Наличные",
+      "Другое",
+    ]);
+    const many = Array.from({ length: 20 }, (_, i) => `Счёт ${i}`);
+    expect(cleanAccounts(many)).toHaveLength(MAX_ACCOUNTS);
+    expect(cleanAccounts(["x".repeat(50)])[0]).toHaveLength(24);
+  });
+
+  it("normalizeFinanceSettings: значения по умолчанию и проверка валюты", () => {
+    expect(normalizeFinanceSettings(null)).toEqual({ accounts: ACCOUNTS, currency: "₸" });
+    expect(normalizeFinanceSettings({ accounts: ["Tinkoff"], currency: "₽" })).toEqual({
+      accounts: ["Tinkoff", "Другое"],
+      currency: "₽",
+    });
+    expect(normalizeFinanceSettings({ currency: "BTC" }).currency).toBe("₸");
+  });
+
+  it("балансы считаются по своим счетам, неизвестные — в «Другое»", () => {
+    const accounts = ["Tinkoff", "Другое"];
+    const list = [
+      { type: "income", amount: 100, account: "Tinkoff" },
+      { type: "expense", amount: 30, account: "Каспи" },
+    ];
+    expect(accountOf({ account: "Tinkoff" }, accounts)).toBe("Tinkoff");
+    expect(computeBalances(list, accounts)).toEqual([
+      { name: "Tinkoff", sum: 100 },
+      { name: "Другое", sum: -30 },
     ]);
   });
 });

@@ -2,7 +2,7 @@ import { useContext, useState } from "react";
 import { GameContext } from "../context/GameContext";
 import { dayKey } from "../utils/dates";
 import { LIMITS } from "../utils/validation";
-import { PILLARS } from "../data/constants";
+import { GOAL_TEMPLATES, PILLARS } from "../data/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
@@ -19,6 +19,7 @@ export default function Skills() {
     progressSkill,
     freezeSkillToday,
     addSkill,
+    updateSkill,
     deleteSkill,
     theme,
   } = useContext(GameContext);
@@ -31,6 +32,7 @@ export default function Skills() {
   const [newDays, setNewDays] = useState(30);
   const [newIcon, setNewIcon] = useState("🌱");
   const [newPillar, setNewPillar] = useState("mental");
+  const [editingId, setEditingId] = useState(null);
 
   const todayRu = dayKey();
 
@@ -53,16 +55,60 @@ export default function Skills() {
     return !skill.isCompleted;
   });
 
-  const handleCreate = (e) => {
-    e.preventDefault();
-    const days = Number(newDays);
-    if (!newTitle.trim() || !Number.isFinite(days) || days < 1) return;
-    addSkill(newTitle, newDesc, newDays, newIcon, newPillar);
+  const resetForm = () => {
     setNewTitle("");
     setNewDesc("");
     setNewDays(30);
     setNewIcon("🌱");
     setNewPillar("mental");
+    setEditingId(null);
+  };
+
+  const toggleForm = () => {
+    if (isAdding) {
+      setIsAdding(false);
+      resetForm();
+    } else {
+      resetForm();
+      setIsAdding(true);
+    }
+  };
+
+  const applyTemplate = (t) => {
+    setNewIcon(t.icon);
+    setNewTitle(t.title);
+    setNewDesc(t.desc);
+    setNewDays(t.days);
+    setNewPillar(t.pillar);
+  };
+
+  const startEdit = (goal) => {
+    setEditingId(goal.id);
+    setNewTitle(goal.title || "");
+    setNewDesc(goal.desc || "");
+    setNewIcon(goal.icon || "🎯");
+    setIsAdding(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleCreate = (e) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    if (editingId) {
+      if (
+        updateSkill(editingId, {
+          title: newTitle,
+          desc: newDesc,
+          icon: newIcon,
+        }) === false
+      )
+        return;
+    } else {
+      const days = Number(newDays);
+      if (!Number.isFinite(days) || days < 1) return;
+      addSkill(newTitle, newDesc, newDays, newIcon, newPillar);
+    }
+    resetForm();
     setIsAdding(false);
   };
 
@@ -110,7 +156,7 @@ export default function Skills() {
         </div>
 
         <button
-          onClick={() => setIsAdding(!isAdding)}
+          onClick={toggleForm}
           style={{
             background: isAdding ? c.softBg : c.accent,
             color: isAdding ? c.text : "#0E1116",
@@ -197,9 +243,51 @@ export default function Skills() {
               marginBottom: "20px",
             }}
           >
+            {editingId ? (
+              <div
+                style={{
+                  color: c.text,
+                  fontSize: "15px",
+                  fontWeight: "800",
+                  marginBottom: "12px",
+                }}
+              >
+                Изменить цель
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: "flex",
+                  gap: "6px",
+                  flexWrap: "wrap",
+                  marginBottom: "12px",
+                }}
+              >
+                {GOAL_TEMPLATES.map((t) => (
+                  <button
+                    type="button"
+                    key={t.id}
+                    onClick={() => applyTemplate(t)}
+                    style={{
+                      background: c.softBg,
+                      border: "none",
+                      color: c.text,
+                      borderRadius: "999px",
+                      padding: "6px 10px",
+                      fontSize: "12px",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t.icon} {t.title}
+                  </button>
+                ))}
+              </div>
+            )}
             <div style={{ display: "flex", gap: "10px", marginBottom: "12px" }}>
               <input
                 type="text"
+                aria-label="Иконка"
                 value={newIcon}
                 onChange={(e) => setNewIcon(e.target.value)}
                 maxLength={2}
@@ -255,86 +343,90 @@ export default function Skills() {
               }}
             />
 
-            <div style={{ marginBottom: "14px" }}>
-              <div
-                style={{
-                  fontSize: "12px",
-                  color: c.muted,
-                  fontWeight: "600",
-                  marginBottom: "8px",
-                }}
-              >
-                Сфера
-              </div>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(3, 1fr)",
-                  gap: "8px",
-                }}
-              >
-                {PILLARS.map((p) => {
-                  const sel = newPillar === p.id;
-                  return (
-                    <button
-                      type="button"
-                      key={p.id}
-                      onClick={() => setNewPillar(p.id)}
-                      style={{
-                        padding: "10px 6px",
-                        borderRadius: "12px",
-                        cursor: "pointer",
-                        fontSize: "12px",
-                        fontWeight: "700",
-                        border: `1px solid ${sel ? p.color : "transparent"}`,
-                        background: sel ? p.bg : c.softBg,
-                        color: sel ? c.text : c.muted,
-                      }}
-                    >
-                      {p.code} • {p.label.split(" ")[0]}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "8px",
-                  background: c.softBg,
-                  padding: "10px 14px",
-                  borderRadius: "14px",
-                }}
-              >
-                <span
+            {!editingId && (
+              <div style={{ marginBottom: "14px" }}>
+                <div
                   style={{
+                    fontSize: "12px",
                     color: c.muted,
-                    fontSize: "13px",
                     fontWeight: "600",
+                    marginBottom: "8px",
                   }}
                 >
-                  Дней:
-                </span>
-                <input
-                  type="number"
-                  min="1"
-                  max="365"
-                  value={newDays}
-                  onChange={(e) => setNewDays(e.target.value)}
+                  Сфера
+                </div>
+                <div
                   style={{
-                    width: "52px",
-                    background: "transparent",
-                    border: "none",
-                    color: c.text,
-                    fontSize: "15px",
-                    fontWeight: "800",
-                    outline: "none",
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    gap: "8px",
                   }}
-                />
+                >
+                  {PILLARS.map((p) => {
+                    const sel = newPillar === p.id;
+                    return (
+                      <button
+                        type="button"
+                        key={p.id}
+                        onClick={() => setNewPillar(p.id)}
+                        style={{
+                          padding: "10px 6px",
+                          borderRadius: "12px",
+                          cursor: "pointer",
+                          fontSize: "12px",
+                          fontWeight: "700",
+                          border: `1px solid ${sel ? p.color : "transparent"}`,
+                          background: sel ? p.bg : c.softBg,
+                          color: sel ? c.text : c.muted,
+                        }}
+                      >
+                        {p.code} • {p.label.split(" ")[0]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
+            )}
+
+            <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+              {!editingId && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    background: c.softBg,
+                    padding: "10px 14px",
+                    borderRadius: "14px",
+                  }}
+                >
+                  <span
+                    style={{
+                      color: c.muted,
+                      fontSize: "13px",
+                      fontWeight: "600",
+                    }}
+                  >
+                    Дней:
+                  </span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="365"
+                    value={newDays}
+                    onChange={(e) => setNewDays(e.target.value)}
+                    style={{
+                      width: "52px",
+                      background: "transparent",
+                      border: "none",
+                      color: c.text,
+                      fontSize: "15px",
+                      fontWeight: "800",
+                      outline: "none",
+                    }}
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"
@@ -350,7 +442,7 @@ export default function Skills() {
                   cursor: "pointer",
                 }}
               >
-                Начать
+                {editingId ? "Сохранить" : "Начать"}
               </button>
             </div>
           </motion.form>
@@ -466,20 +558,40 @@ export default function Skills() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => handleDelete(marathon.id, marathon.title)}
-                  title="Удалить цель"
-                  style={{
-                    background: "transparent",
-                    border: "none",
-                    color: c.muted,
-                    opacity: 0.45,
-                    padding: "4px",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Icon name="trash" size={15} color={c.muted} />
-                </button>
+                <div style={{ display: "flex", flexShrink: 0 }}>
+                  <button
+                    onClick={() => startEdit(marathon)}
+                    title="Изменить цель"
+                    aria-label={`Изменить: ${marathon.title}`}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: c.muted,
+                      opacity: 0.6,
+                      padding: "4px 6px",
+                      cursor: "pointer",
+                      fontSize: "15px",
+                      lineHeight: 1,
+                    }}
+                  >
+                    ✎
+                  </button>
+                  <button
+                    onClick={() => handleDelete(marathon.id, marathon.title)}
+                    title="Удалить цель"
+                    aria-label={`Удалить: ${marathon.title}`}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: c.muted,
+                      opacity: 0.45,
+                      padding: "4px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Icon name="trash" size={15} color={c.muted} />
+                  </button>
+                </div>
               </div>
 
               <div
@@ -691,7 +803,9 @@ export default function Skills() {
               fontSize: "13px",
             }}
           >
-            Пока пусто. Нажми «Новая цель».
+            {activeFilter === "completed"
+              ? "Завершённых целей пока нет."
+              : "Пока пусто. Нажми «Новая цель» — есть готовые шаблоны."}
           </div>
         )}
       </div>

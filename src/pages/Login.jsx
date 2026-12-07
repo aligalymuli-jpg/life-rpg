@@ -5,6 +5,7 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  sendPasswordResetEmail,
 } from "firebase/auth";
 import { motion, AnimatePresence } from "framer-motion";
 import { Icon } from "../ui/Icons";
@@ -45,6 +46,7 @@ const INITIAL_DEMO_TASKS = [
 export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
 
   // Поля для универсального входа по любому Email (Mail.ru, Yandex, Gmail, iCloud)
@@ -74,6 +76,7 @@ export default function Login() {
   // 1. ВХОД ЧЕРЕЗ GOOGLE (Прямой вызов с явным popupResolver без проблемного редиректа)
   const handleGoogleLogin = async () => {
     setErrorMsg("");
+    setInfoMsg("");
     setIsLoading(true);
 
     try {
@@ -105,6 +108,41 @@ export default function Login() {
     }
   };
 
+  // Сброс пароля: Firebase отправляет письмо со ссылкой. Ответ одинаковый
+  // для любой почты, чтобы по нему нельзя было узнать, есть ли такой аккаунт.
+  const handlePasswordReset = async () => {
+    setErrorMsg("");
+    setInfoMsg("");
+    const cleanEmail = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setErrorMsg("Введите почту выше — пришлём ссылку для нового пароля.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      auth.languageCode = "ru";
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setInfoMsg(
+        "Если такой аккаунт есть, письмо уже в пути. Проверьте почту и папку «Спам».",
+      );
+    } catch (error) {
+      console.error("Сброс пароля:", error.code);
+      if (error.code === "auth/invalid-email") {
+        setErrorMsg("Проверьте адрес почты.");
+      } else if (error.code === "auth/too-many-requests") {
+        setErrorMsg("Слишком много попыток. Попробуйте через пару минут.");
+      } else if (error.code === "auth/user-not-found") {
+        setInfoMsg(
+          "Если такой аккаунт есть, письмо уже в пути. Проверьте почту и папку «Спам».",
+        );
+      } else {
+        setErrorMsg("Не получилось отправить письмо. Проверьте интернет.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // 2. УНИВЕРСАЛЬНЫЙ ВХОД И РЕГИСТРАЦИЯ ПО ЛЮБОМУ EMAIL (Mail.ru, Yandex, Gmail, iCloud и др.)
   const handleEmailAuth = async (e) => {
     e.preventDefault();
@@ -117,6 +155,7 @@ export default function Login() {
 
     setIsLoading(true);
     setErrorMsg("");
+    setInfoMsg("");
 
     try {
       if (isRegistering) {
@@ -817,6 +856,23 @@ export default function Login() {
               </div>
             )}
 
+            {infoMsg && (
+              <div
+                role="status"
+                style={{
+                  color: "#10B981",
+                  marginBottom: "14px",
+                  fontSize: "12px",
+                  lineHeight: "1.45",
+                  background: "rgba(16, 185, 129, 0.12)",
+                  border: "1px solid rgba(16, 185, 129, 0.3)",
+                  padding: "11px 14px",
+                  borderRadius: "12px",
+                }}
+              >
+                {infoMsg}
+              </div>
+            )}
             {errorMsg && (
               <div
                 style={{
@@ -932,6 +988,7 @@ export default function Login() {
                     onClick={() => {
                       setIsRegistering(false);
                       setErrorMsg("");
+                      setInfoMsg("");
                     }}
                     style={{
                       flex: 1,
@@ -952,6 +1009,7 @@ export default function Login() {
                     onClick={() => {
                       setIsRegistering(true);
                       setErrorMsg("");
+                      setInfoMsg("");
                     }}
                     style={{
                       flex: 1,
@@ -1047,6 +1105,25 @@ export default function Login() {
                 >
                   {isRegistering ? "Создать профиль и войти" : "Войти по Email"}
                 </button>
+                {!isRegistering && (
+                  <button
+                    type="button"
+                    onClick={handlePasswordReset}
+                    disabled={isLoading}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#8B95A5",
+                      fontSize: "12px",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: "4px 0",
+                      alignSelf: "center",
+                    }}
+                  >
+                    Забыли пароль?
+                  </button>
+                )}
               </div>
             </form>
 

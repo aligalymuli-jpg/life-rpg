@@ -19,7 +19,6 @@ import {
 import { db, auth } from "../firebase";
 import { playSound } from "../utils/sounds";
 import {
-  INITIAL_MARATHONS,
   SHOP_ITEMS as INITIAL_SHOP,
   TASK_DIFFICULTIES,
 } from "../data/constants";
@@ -32,13 +31,27 @@ import {
 } from "../utils/progression";
 import { dayKey, dayKeyOfIso } from "../utils/dates";
 import {
+  cleanDays,
+  isScheduledOn,
+  parseDayKey,
+  REPEAT_MODES,
+  resetForNewDay,
+} from "../utils/schedule";
+import {
   LIMITS,
   cleanIcon,
   cleanInt,
   cleanMoney,
   cleanText,
 } from "../utils/validation";
-import { ACCOUNTS, FALLBACK_ACCOUNT } from "../utils/finance";
+import {
+  CURRENCIES,
+  FALLBACK_ACCOUNT,
+  MAX_ACCOUNTS,
+  cleanAccounts,
+  computeBalances,
+  normalizeFinanceSettings,
+} from "../utils/finance";
 import {
   SYNC_FIELDS,
   stableStringify,
@@ -111,7 +124,9 @@ const normalizeUser = (rawUser) => {
   const legacyStats = rawUser.stats || { str: 1, int: 1, end: 1, cha: 1 };
   // Мягкая миграция старых аккаунтов на 3 Столпа
   const pillars = {
-    physical: clamp(rawUser.pillars?.physical ?? 50 + (legacyStats.str || 1) * 3),
+    physical: clamp(
+      rawUser.pillars?.physical ?? 50 + (legacyStats.str || 1) * 3,
+    ),
     mental: clamp(rawUser.pillars?.mental ?? 50 + (legacyStats.int || 1) * 3),
     energy: clamp(rawUser.pillars?.energy ?? rawUser.hp ?? 80),
   };
@@ -141,7 +156,7 @@ const normalizeField = (field, value) => {
     case "user":
       return normalizeUser(value);
     case "skills":
-      return value || INITIAL_MARATHONS;
+      return value || [];
     case "shopItems":
       return value || INITIAL_SHOP;
     case "boss":
@@ -150,6 +165,8 @@ const normalizeField = (field, value) => {
       return value || DEFAULT_TUTORIALS;
     case "history":
       return value || {};
+    case "financeSettings":
+      return normalizeFinanceSettings(value);
     case "fcmToken":
       return value || "";
     default:
@@ -177,7 +194,12 @@ export const GameProvider = ({ children, uid }) => {
   });
   const [hiddenLegacyIds, setHiddenLegacyIds] = useState(() => new Set());
   const journal = useMemo(
-    () => mergeEntries(monthEntries.journal, legacyEntries.journal, hiddenLegacyIds),
+    () =>
+      mergeEntries(
+        monthEntries.journal,
+        legacyEntries.journal,
+        hiddenLegacyIds,
+      ),
     [monthEntries.journal, legacyEntries.journal, hiddenLegacyIds],
   );
   const transactions = useMemo(
@@ -192,6 +214,9 @@ export const GameProvider = ({ children, uid }) => {
   const migratingRef = useRef(false);
   const [tutorials, setTutorials] = useState({});
   const [financialGoals, setFinancialGoals] = useState([]);
+  const [financeSettings, setFinanceSettings] = useState(() =>
+    normalizeFinanceSettings(null),
+  );
   const [fcmToken, setFcmToken] = useState("");
 
   const [loadingCloud, setLoadingCloud] = useState(true);
@@ -255,16 +280,17 @@ export const GameProvider = ({ children, uid }) => {
   // Сеттеры useState стабильны, поэтому объект создаём один раз.
   const setters = useMemo(
     () => ({
-    user: setUser,
-    habits: setHabits,
-    inventory: setInventory,
-    skills: setSkills,
-    shopItems: setShopItems,
-    history: setHistory,
-    boss: setBoss,
-    tutorials: setTutorials,
-    financialGoals: setFinancialGoals,
-    fcmToken: setFcmToken,
+      user: setUser,
+      habits: setHabits,
+      inventory: setInventory,
+      skills: setSkills,
+      shopItems: setShopItems,
+      history: setHistory,
+      boss: setBoss,
+      tutorials: setTutorials,
+      financialGoals: setFinancialGoals,
+      financeSettings: setFinanceSettings,
+      fcmToken: setFcmToken,
     }),
     [],
   );
@@ -433,7 +459,10 @@ export const GameProvider = ({ children, uid }) => {
       { merge: true },
     ).catch((error) => {
       console.error(`Ошибка сохранения (${name}):`, error?.code || error);
-      notify("Запись не сохранилась в облаке. Проверь вход и попробуй ещё раз.", "error");
+      notify(
+        "Запись не сохранилась в облаке. Проверь вход и попробуй ещё раз.",
+        "error",
+      );
     });
   };
 
@@ -470,20 +499,23 @@ export const GameProvider = ({ children, uid }) => {
       if (lastReset !== todayStr) {
         // Оценку дня считаем по свежим задачам до сброса (не внутри setState:
         // функции-обновители React может вызвать дважды).
-        const dayResult = rateDay(latestRef.current.habits);
+        // В оценку дня идут только задачи, запланированные на тот день.
+        const ratedDate = parseDayKey(lastReset);
+        const dayResult = rateDay(
+          ratedDate
+            ? latestRef.current.habits.filter((h) =>
+                isScheduledOn(h, ratedDate),
+              )
+            : latestRef.current.habits,
+        );
         if (dayResult) {
           setHistory((prevHistory) => ({
             ...prevHistory,
             [lastReset]: dayResult,
           }));
         }
-        setHabits((prevHabits) =>
-          prevHabits.map((h) => ({
-            ...h,
-            isCompleted: false,
-            lastReward: null,
-          })),
-        );
+        // Выполненные разовые задачи уходят, остальные снова не отмечены.
+        setHabits((prevHabits) => resetForNewDay(prevHabits));
 
         // Мягкое восстановление энергии во сне (+10) и сброс дневного лимита наград
         setUser((prev) => {
@@ -537,6 +569,7 @@ export const GameProvider = ({ children, uid }) => {
         boss,
         tutorials,
         financialGoals,
+        financeSettings,
       },
       lastSyncedRef.current,
     );
@@ -547,17 +580,15 @@ export const GameProvider = ({ children, uid }) => {
         previous[field] = lastSyncedRef.current[field];
         lastSyncedRef.current[field] = snapshot[field];
       }
-      setDoc(doc(db, "users", uid), changes, { merge: true }).catch(
-        (error) => {
-          console.error("Ошибка синхронизации с облаком:", error);
-          // Откатываем отпечатки, чтобы следующее сохранение повторило попытку.
-          for (const field of Object.keys(previous)) {
-            if (lastSyncedRef.current[field] === snapshot[field]) {
-              lastSyncedRef.current[field] = previous[field];
-            }
+      setDoc(doc(db, "users", uid), changes, { merge: true }).catch((error) => {
+        console.error("Ошибка синхронизации с облаком:", error);
+        // Откатываем отпечатки, чтобы следующее сохранение повторило попытку.
+        for (const field of Object.keys(previous)) {
+          if (lastSyncedRef.current[field] === snapshot[field]) {
+            lastSyncedRef.current[field] = previous[field];
           }
-        },
-      );
+        }
+      });
     }
 
     const leaderboardEntry = {
@@ -594,6 +625,7 @@ export const GameProvider = ({ children, uid }) => {
     boss,
     tutorials,
     financialGoals,
+    financeSettings,
     fcmToken,
     uid,
     loadingCloud,
@@ -751,9 +783,19 @@ export const GameProvider = ({ children, uid }) => {
     }
   };
 
-  const addHabit = (title, statOrPillar = "physical", difficulty = "focus") => {
-    const cleanTitle = cleanText(title, LIMITS.title);
-    if (!cleanTitle) return;
+  // Расписание задачи: каждый день, по дням недели или разово.
+  const cleanSchedule = (schedule = {}) => {
+    const repeat = REPEAT_MODES.includes(schedule.repeat)
+      ? schedule.repeat
+      : "daily";
+    const days = repeat === "weekdays" ? cleanDays(schedule.days) : [];
+    // Дни не выбраны — значит каждый день.
+    return repeat === "weekdays" && days.length === 0
+      ? { repeat: "daily", days: [] }
+      : { repeat, days };
+  };
+
+  const pillarAndStat = (statOrPillar) => {
     const isPillar = ["physical", "mental", "energy"].includes(statOrPillar);
     const pillar = isPillar
       ? statOrPillar
@@ -769,9 +811,23 @@ export const GameProvider = ({ children, uid }) => {
           ? "end"
           : "str"
       : statOrPillar;
-    const validDifficulty = TASK_DIFFICULTIES.some((d) => d.id === difficulty)
+    return { pillar, stat };
+  };
+
+  const validDifficulty = (difficulty) =>
+    TASK_DIFFICULTIES.some((d) => d.id === difficulty)
       ? difficulty
       : TASK_DIFFICULTIES[1].id;
+
+  const addHabit = (
+    title,
+    statOrPillar = "physical",
+    difficulty = "focus",
+    schedule = {},
+  ) => {
+    const cleanTitle = cleanText(title, LIMITS.title);
+    if (!cleanTitle) return false;
+    const { pillar, stat } = pillarAndStat(statOrPillar);
 
     setHabits((prev) => [
       ...prev,
@@ -780,12 +836,37 @@ export const GameProvider = ({ children, uid }) => {
         title: cleanTitle,
         stat,
         pillar,
-        difficulty: validDifficulty,
+        difficulty: validDifficulty(difficulty),
+        ...cleanSchedule(schedule),
         createdAt: Date.now(),
         isCompleted: false,
         lastReward: null,
       },
     ]);
+    return true;
+  };
+
+  // Правка задачи. Уже начисленная награда (lastReward) не меняется,
+  // поэтому Undo вернёт ровно то, что было начислено.
+  const updateHabit = (id, changes = {}) => {
+    const cleanTitle = cleanText(changes.title, LIMITS.title);
+    if (!cleanTitle) return false;
+    const { pillar, stat } = pillarAndStat(changes.pillar || "physical");
+    setHabits((prev) =>
+      prev.map((h) =>
+        h.id === id
+          ? {
+              ...h,
+              title: cleanTitle,
+              pillar,
+              stat,
+              difficulty: validDifficulty(changes.difficulty),
+              ...cleanSchedule(changes),
+            }
+          : h,
+      ),
+    );
+    return true;
   };
 
   const deleteHabit = (id) =>
@@ -995,7 +1076,46 @@ export const GameProvider = ({ children, uid }) => {
 
   // === ФИНАНСЫ (ТОЧНАЯ МАТЕМАТИКА И СВЯЗЬ КАРТ С КОПИЛКАМИ) ===
   const validAccount = (account) =>
-    ACCOUNTS.includes(account) ? account : FALLBACK_ACCOUNT;
+    financeSettings.accounts.includes(account) ? account : FALLBACK_ACCOUNT;
+
+  // Свои счета: добавить можно до MAX_ACCOUNTS, удалить — только пустой.
+  const addAccount = (name) => {
+    const list = financeSettings.accounts;
+    const next = cleanAccounts([...list.slice(0, -1), name]);
+    if (next.length === list.length) {
+      notify(
+        list.length >= MAX_ACCOUNTS
+          ? `Не больше ${MAX_ACCOUNTS} счетов`
+          : "Такой счёт уже есть",
+        "warning",
+      );
+      return false;
+    }
+    setFinanceSettings((prev) => ({ ...prev, accounts: next }));
+    return true;
+  };
+
+  const removeAccount = (name) => {
+    if (name === FALLBACK_ACCOUNT) return false;
+    const balance = computeBalances(
+      transactions,
+      financeSettings.accounts,
+    ).find((a) => a.name === name);
+    if (balance && balance.sum !== 0) {
+      notify("Сначала обнулите баланс счёта", "warning");
+      return false;
+    }
+    setFinanceSettings((prev) => ({
+      ...prev,
+      accounts: cleanAccounts(prev.accounts.filter((a) => a !== name)),
+    }));
+    return true;
+  };
+
+  const setCurrency = (currency) => {
+    if (!CURRENCIES.includes(currency)) return;
+    setFinanceSettings((prev) => ({ ...prev, currency }));
+  };
 
   const addTransaction = (
     type,
@@ -1150,6 +1270,82 @@ export const GameProvider = ({ children, uid }) => {
 
   const deleteJournalEntry = (id) => removeEntry("journal", id, journal);
 
+  // === РЕДАКТИРОВАНИЕ ===
+  // Цель-марафон: название, описание и иконка. Длительность и награды не меняем,
+  // чтобы правка не превращалась в способ накрутить опыт.
+  const updateSkill = (id, changes = {}) => {
+    const cleanTitle = cleanText(changes.title, LIMITS.title);
+    if (!cleanTitle) return false;
+    setSkills((prev) =>
+      prev.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              title: cleanTitle,
+              desc: cleanText(changes.desc, LIMITS.desc),
+              icon: cleanIcon(changes.icon, s.icon || "🎯"),
+            }
+          : s,
+      ),
+    );
+    return true;
+  };
+
+  // Копилка: название и сумма цели (накопленное не трогаем).
+  const editFinancialGoal = (id, changes = {}) => {
+    const cleanTitle = cleanText(changes.title, LIMITS.title);
+    const cleanTarget = cleanMoney(changes.target);
+    if (!cleanTitle || cleanTarget <= 0) return false;
+    setFinancialGoals((prev) =>
+      prev.map((g) =>
+        g.id === id
+          ? { ...g, title: cleanTitle, target: Math.max(1, cleanTarget) }
+          : g,
+      ),
+    );
+    return true;
+  };
+
+  // Операция: сумма, категория, заметка, счёт. Дата остаётся прежней, поэтому
+  // запись остаётся в своём месячном документе. У переводов в копилку и
+  // возвратов меняется только заметка: иначе разъедутся счёт и копилка.
+  const updateTransaction = (id, changes = {}) => {
+    const tx = transactions.find((t) => String(t.id) === String(id));
+    if (!tx) return false;
+    const linked = tx.type === "reserve" || tx.type === "release";
+    let next = { ...tx, note: cleanText(changes.note, LIMITS.note) };
+    if (!linked) {
+      const amount = cleanMoney(changes.amount);
+      if (amount <= 0) return false;
+      const type = ["income", "expense"].includes(changes.type)
+        ? changes.type
+        : tx.type;
+      next = {
+        ...next,
+        type,
+        amount,
+        category:
+          cleanText(changes.category, LIMITS.title) || tx.category || "Другое",
+        account: validAccount(changes.account),
+      };
+    }
+    putEntry("transactions", { ...next, editedAt: new Date().toISOString() });
+    return true;
+  };
+
+  // Запись дневника: только текст. Бонус за день уже начислен или нет — не меняется.
+  const updateJournalEntry = (id, text) => {
+    const entry = journal.find((e) => String(e.id) === String(id));
+    const cleanBody = cleanText(text, LIMITS.journal);
+    if (!entry || !cleanBody) return false;
+    putEntry("journal", {
+      ...entry,
+      text: cleanBody,
+      editedAt: new Date().toISOString(),
+    });
+    return true;
+  };
+
   // Нет данных: показываем понятное сообщение вместо белого экрана.
   if (!loadingCloud && (loadError || !user)) {
     return (
@@ -1191,6 +1387,10 @@ export const GameProvider = ({ children, uid }) => {
         journal,
         tutorials,
         financialGoals,
+        financeSettings,
+        addAccount,
+        removeAccount,
+        setCurrency,
         showLevelModal,
         setShowLevelModal,
         theme,
@@ -1217,6 +1417,11 @@ export const GameProvider = ({ children, uid }) => {
         addFinancialGoal,
         updateFinancialGoal,
         deleteFinancialGoal,
+        updateHabit,
+        updateSkill,
+        editFinancialGoal,
+        updateTransaction,
+        updateJournalEntry,
         notify,
       }}
     >
@@ -1229,7 +1434,11 @@ export const GameProvider = ({ children, uid }) => {
 function LoadingSkeleton() {
   return (
     <div
-      style={{ background: "#0E1116", minHeight: "100vh", padding: "28px 18px" }}
+      style={{
+        background: "#0E1116",
+        minHeight: "100vh",
+        padding: "28px 18px",
+      }}
     >
       <div
         style={{
