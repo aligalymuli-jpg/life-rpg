@@ -60,7 +60,11 @@ export const db = createDb();
 
 // Локальные эмуляторы (npm run dev:emu): реальные данные игроков не затрагиваются.
 if (import.meta.env.VITE_USE_EMULATORS === "true") {
-  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
-  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  // Запросы идут на dev-сервер, а он проксирует их в эмуляторы (см. vite.config.js).
+  const { hostname, port, protocol } = window.location;
+  connectAuthEmulator(auth, `${protocol}//${hostname}:${port}`, {
+    disableWarnings: true,
+  });
+  connectFirestoreEmulator(db, hostname, Number(port));
   console.info("LifeRPG: работаем на локальных эмуляторах Firebase");
 }

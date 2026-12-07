@@ -1,5 +1,14 @@
-import { createContext, useState, useEffect, useRef } from "react";
-import { doc, onSnapshot, setDoc } from "firebase/firestore";
+import { createContext, useState, useEffect, useRef, useMemo } from "react";
+import {
+  collection,
+  deleteField,
+  doc,
+  FieldPath,
+  onSnapshot,
+  runTransaction,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
 import { db, auth } from "../firebase";
 import { playSound } from "../utils/sounds";
 import {
@@ -14,6 +23,14 @@ import {
   diffForSave,
   diffIncoming,
 } from "../utils/sync";
+import {
+  ENTRY_COLLECTIONS,
+  flattenMonthDocs,
+  groupByMonth,
+  mergeEntries,
+  monthKey,
+  sanitizeEntry,
+} from "../utils/entries";
 
 export const GameContext = createContext();
 
@@ -118,8 +135,31 @@ export const GameProvider = ({ children, uid }) => {
   const [shopItems, setShopItems] = useState([]);
   const [history, setHistory] = useState({});
   const [boss, setBoss] = useState(null);
-  const [transactions, setTransactions] = useState([]);
-  const [journal, setJournal] = useState([]);
+  // Дневник и транзакции живут в помесячных документах (см. utils/entries.js).
+  const [monthEntries, setMonthEntries] = useState({
+    journal: [],
+    transactions: [],
+  });
+  // Старые записи, ещё лежащие в главном документе (до переноса по месяцам).
+  const [legacyEntries, setLegacyEntries] = useState({
+    journal: [],
+    transactions: [],
+  });
+  const [hiddenLegacyIds, setHiddenLegacyIds] = useState(() => new Set());
+  const journal = useMemo(
+    () => mergeEntries(monthEntries.journal, legacyEntries.journal, hiddenLegacyIds),
+    [monthEntries.journal, legacyEntries.journal, hiddenLegacyIds],
+  );
+  const transactions = useMemo(
+    () =>
+      mergeEntries(
+        monthEntries.transactions,
+        legacyEntries.transactions,
+        hiddenLegacyIds,
+      ),
+    [monthEntries.transactions, legacyEntries.transactions, hiddenLegacyIds],
+  );
+  const migratingRef = useRef(false);
   const [tutorials, setTutorials] = useState({});
   const [financialGoals, setFinancialGoals] = useState([]);
   const [fcmToken, setFcmToken] = useState("");
@@ -152,8 +192,6 @@ export const GameProvider = ({ children, uid }) => {
     shopItems: setShopItems,
     history: setHistory,
     boss: setBoss,
-    transactions: setTransactions,
-    journal: setJournal,
     tutorials: setTutorials,
     financialGoals: setFinancialGoals,
     fcmToken: setFcmToken,
@@ -205,6 +243,12 @@ export const GameProvider = ({ children, uid }) => {
         }
 
         const data = docSnap.data();
+        setLegacyEntries({
+          journal: Array.isArray(data.journal) ? data.journal : [],
+          transactions: Array.isArray(data.transactions)
+            ? data.transactions
+            : [],
+        });
         if (!loaded) {
           // Первая загрузка: применяем всё и запоминаем отпечатки полей.
           const all = {};
@@ -252,6 +296,89 @@ export const GameProvider = ({ children, uid }) => {
       clearTimeout(offlineTimer);
     };
   }, [uid]);
+
+  // === 1б. ДНЕВНИК И ТРАНЗАКЦИИ ПО МЕСЯЦАМ ===
+  useEffect(() => {
+    if (!uid) return;
+    setMonthEntries({ journal: [], transactions: [] });
+    const unsubscribers = ENTRY_COLLECTIONS.map((name) =>
+      onSnapshot(
+        collection(db, "users", uid, name),
+        (snap) => {
+          const list = flattenMonthDocs(snap.docs.map((d) => d.data()));
+          setMonthEntries((prev) => ({ ...prev, [name]: list }));
+        },
+        (error) => console.error(`Ошибка загрузки (${name}):`, error),
+      ),
+    );
+    return () => unsubscribers.forEach((unsub) => unsub());
+  }, [uid]);
+
+  // Однократный перенос старых записей из главного документа в помесячные.
+  // Одна атомарная транзакция: либо всё перенесено и удалено из профиля, либо ничего.
+  const hasLegacy =
+    legacyEntries.journal.length > 0 || legacyEntries.transactions.length > 0;
+  useEffect(() => {
+    if (!uid || !canWrite || !hasLegacy || migratingRef.current) return;
+    migratingRef.current = true;
+    const userRef = doc(db, "users", uid);
+    runTransaction(db, async (tx) => {
+      const snap = await tx.get(userRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      const writes = [];
+      for (const name of ENTRY_COLLECTIONS) {
+        const groups = groupByMonth(data[name]);
+        for (const month of Object.keys(groups)) {
+          writes.push([doc(db, "users", uid, name, month), groups[month]]);
+        }
+      }
+      // Сначала все чтения: существующие месячные документы, чтобы не затереть их.
+      const existing = await Promise.all(writes.map(([ref]) => tx.get(ref)));
+      writes.forEach(([ref, entries], i) => {
+        const current = existing[i].exists()
+          ? existing[i].data().entries || {}
+          : {};
+        tx.set(ref, { entries: { ...entries, ...current } });
+      });
+      tx.update(userRef, {
+        journal: deleteField(),
+        transactions: deleteField(),
+      });
+    })
+      .then(() => console.info("LifeRPG: записи перенесены по месяцам"))
+      .catch((error) => console.error("Ошибка переноса записей:", error))
+      .finally(() => {
+        migratingRef.current = false;
+      });
+  }, [uid, canWrite, hasLegacy]);
+
+  const putEntry = (name, entry) => {
+    const clean = sanitizeEntry(entry);
+    setDoc(
+      doc(db, "users", uid, name, monthKey(clean)),
+      { entries: { [String(clean.id)]: clean } },
+      { merge: true },
+    ).catch((error) => console.error(`Ошибка сохранения (${name}):`, error));
+  };
+
+  const removeEntry = (name, id, list) => {
+    const entry = list.find((e) => e.id === id);
+    if (!entry) return;
+    const key = String(id);
+    if (legacyEntries[name].some((e) => String(e.id) === key)) {
+      setHiddenLegacyIds((prev) => new Set(prev).add(key));
+    }
+    updateDoc(
+      doc(db, "users", uid, name, monthKey(entry)),
+      new FieldPath("entries", key),
+      deleteField(),
+    ).catch((error) => {
+      if (error?.code !== "not-found") {
+        console.error(`Ошибка удаления (${name}):`, error);
+      }
+    });
+  };
 
   // === 2. АВТО-СБРОС ДНЯ В ПОЛНОЧЬ И ПРОВЕРКА СЕРИИ (БЕЗ ТОКСИЧНОГО ОБНУЛЕНИЯ) ===
   useEffect(() => {
@@ -341,8 +468,6 @@ export const GameProvider = ({ children, uid }) => {
         shopItems,
         history,
         boss,
-        transactions,
-        journal,
         tutorials,
         financialGoals,
       },
@@ -400,8 +525,6 @@ export const GameProvider = ({ children, uid }) => {
     shopItems,
     history,
     boss,
-    transactions,
-    journal,
     tutorials,
     financialGoals,
     fcmToken,
@@ -894,22 +1017,19 @@ export const GameProvider = ({ children, uid }) => {
     const cleanAmount = toMoney(amount);
     if (cleanAmount <= 0) return;
     playSound("coin");
-    setTransactions((prev) => [
-      {
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        type, // 'income' | 'expense' | 'reserve'
-        amount: cleanAmount,
-        category,
-        note: note.trim(),
-        account,
-        date: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
+    putEntry("transactions", {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      type, // 'income' | 'expense' | 'reserve'
+      amount: cleanAmount,
+      category,
+      note: note.trim(),
+      account,
+      date: new Date().toISOString(),
+    });
   };
 
   const deleteTransaction = (id) =>
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
+    removeEntry("transactions", id, transactions);
 
   const addFinancialGoal = (title, target) => {
     const cleanTarget = Math.max(1, toMoney(target));
@@ -943,18 +1063,16 @@ export const GameProvider = ({ children, uid }) => {
     );
 
     if (fromAccount && fromAccount !== "Без списания") {
-      setTransactions((prev) => [
-        {
-          id: Date.now() + Math.floor(Math.random() * 1000),
-          type: "reserve",
-          amount: cleanAdd,
-          category: "Перевод в фонд",
-          note: `Фонд: ${goalTitle}`,
-          account: fromAccount,
-          date: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      const goal = financialGoals.find((g) => g.id === id);
+      putEntry("transactions", {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        type: "reserve",
+        amount: cleanAdd,
+        category: "Перевод в фонд",
+        note: `Фонд: ${goal?.title || goalTitle}`,
+        account: fromAccount,
+        date: new Date().toISOString(),
+      });
     }
   };
 
@@ -979,17 +1097,14 @@ export const GameProvider = ({ children, uid }) => {
     const isMeaningful = cleanText.length >= 60;
     const shouldReward = isMeaningful && !alreadyRewardedToday;
 
-    setJournal((prev) => [
-      {
-        id: Date.now(),
-        text: cleanText,
-        mood,
-        trigger,
-        rewarded: shouldReward,
-        date: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
+    putEntry("journal", {
+      id: Date.now(),
+      text: cleanText,
+      mood: mood ?? null,
+      trigger,
+      rewarded: shouldReward,
+      date: new Date().toISOString(),
+    });
 
     if (shouldReward) {
       playSound("levelup");
@@ -1001,8 +1116,7 @@ export const GameProvider = ({ children, uid }) => {
     }
   };
 
-  const deleteJournalEntry = (id) =>
-    setJournal((prev) => prev.filter((e) => e.id !== id));
+  const deleteJournalEntry = (id) => removeEntry("journal", id, journal);
 
   // Нет данных: показываем понятное сообщение вместо белого экрана.
   if (!loadingCloud && (loadError || !user)) {

@@ -11,8 +11,6 @@ export const SYNC_FIELDS = [
   "shopItems",
   "history",
   "boss",
-  "transactions",
-  "journal",
   "tutorials",
   "financialGoals",
   "fcmToken",
