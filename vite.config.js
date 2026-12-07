@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -12,7 +12,19 @@ const emulatorProxy = {
   '/v1/projects': 'http://127.0.0.1:8080',
 }
 
-export default defineConfig(({ mode }) => ({
+// Без .env боевая сборка получилась бы нерабочей — останавливаем её сразу.
+const REQUIRED_ENV = ['VITE_FIREBASE_API_KEY', 'VITE_FIREBASE_PROJECT_ID', 'VITE_FIREBASE_APP_ID']
+
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, process.cwd())
+  const missing = REQUIRED_ENV.filter((key) => !env[key])
+  if (command === 'build' && missing.length > 0) {
+    throw new Error(
+      `Нет настроек Firebase (${missing.join(', ')}). Скопируй .env.example в .env и заполни значения.`,
+    )
+  }
+
+  return {
   server: mode === 'emulator' ? { proxy: emulatorProxy } : undefined,
   plugins: [
     react(),
@@ -25,6 +37,8 @@ export default defineConfig(({ mode }) => ({
         theme_color: '#080a0f',
         background_color: '#080a0f',
         display: 'standalone', // Именно эта команда убирает строку браузера!
+        orientation: 'portrait',
+        start_url: '/',
         icons: [
           {
             src: '/icon.png', // Та самая иконка из папки public
@@ -40,4 +54,5 @@ export default defineConfig(({ mode }) => ({
       }
     })
   ],
-}))
+}
+})

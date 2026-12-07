@@ -1,16 +1,83 @@
-# React + Vite
+# LifeRPG
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Геймификация жизни: задачи, дневник («Летопись»), финансы («Казна»), долгие цели и рейтинг друзей («Таверна»). PWA на React + Vite, данные в Firebase.
 
-Currently, two official plugins are available:
+Боевой сайт: https://myherotracker-7afee.web.app (проект Firebase `myherotracker-7afee`, тариф Spark).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Стек
 
-## React Compiler
+- React 19, Vite 8, `vite-plugin-pwa` (установка на телефон, офлайн)
+- Firebase Authentication (Google и email/пароль)
+- Cloud Firestore с офлайн-кэшем (IndexedDB)
+- framer-motion, recharts, react-calendar
+- vitest (тесты), oxlint (линтер)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Где что лежит
 
-## Expanding the Oxlint configuration
+| Путь | Что там |
+| --- | --- |
+| `src/context/GameContext.jsx` | Вся игровая логика и синхронизация с Firestore |
+| `src/pages/` | Экраны: Сегодня, Летопись, Казна, Цели, Профиль (+ Магазин, Таверна, Арена) |
+| `src/utils/sync.js` | Сохранение по полям: устройства не затирают друг другу данные |
+| `src/utils/entries.js` | Дневник и транзакции по месяцам |
+| `src/data/constants.js` | Столпы, сложности задач, достижения, магазин |
+| `firestore.rules` | Правила доступа к базе |
+| `functions/` | Утренние push-уведомления (нужен тариф Blaze, сейчас не задеплоено) |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Данные в Firestore
+
+```
+users/{uid}                          профиль, задачи, цели, магазин, история, босс
+users/{uid}/journal/{YYYY-MM}        { entries: { [id]: запись дневника } }
+users/{uid}/transactions/{YYYY-MM}   { entries: { [id]: транзакция } }
+leaderboard/{uid}                    имя, уровень, XP, золото — видно всем вошедшим
+```
+
+Личные данные читает и меняет только владелец. В рейтинг можно писать только в свою карточку.
+
+## Первый запуск на новом компьютере
+
+```bash
+npm install
+cp .env.example .env    # и заполнить значения из Firebase Console → Project settings
+npm run dev
+```
+
+Без `.env` сборка остановится с понятной ошибкой: так нерабочая версия не уедет на сайт.
+
+## Локальная проверка без реальных данных
+
+Эмуляторы Firebase поднимают на компьютере свою пустую базу и вход. Нужна Java 21+.
+
+```bash
+npm run emulators    # в одном терминале
+npm run dev:emu      # в другом; открыть http://localhost:5173
+```
+
+Аккаунты и данные эмулятора живут только до его остановки.
+
+## Тесты и проверка
+
+```bash
+npm test             # vitest
+npm run lint         # oxlint
+npm run build        # боевая сборка в dist/
+```
+
+## Деплой
+
+Приложение в бете у друзей, так что сначала проверка на эмуляторах, потом деплой:
+
+```bash
+firebase login                                   # один раз на компьютере
+npm run build
+firebase deploy --only hosting,firestore:rules
+```
+
+Cloud Functions не деплоить: на тарифе Spark они не работают.
+
+## Безопасность
+
+- Секретов в коде нет: настройки Firebase лежат в `.env`, а он не попадает в git.
+- Веб-ключ Firebase по своей природе публичный: его видно в браузере. Защищают его правила Firestore и ограничение по доменам (HTTP referrers) в Google Cloud Console. Разрешены должны быть только `myherotracker-7afee.web.app`, `myherotracker-7afee.firebaseapp.com` и `localhost`.
+- Токены GitHub и пароли не хранить в репозитории.

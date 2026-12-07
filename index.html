@@ -15,21 +15,6 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>LifeRPG</title>
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="apple-touch-icon" href="/logo512.png" />
-
-    <script>
-      if ("serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker
-            .register("/sw.js")
-            .then((reg) =>
-              console.log("PWA Service Worker запущен!", reg.scope),
-            )
-            .catch((err) => console.error("Ошибка PWA:", err));
-        });
-      }
-    </script>
   </head>
   <body style="background-color: #0d0f12; margin: 0">
     <div id="root"></div>

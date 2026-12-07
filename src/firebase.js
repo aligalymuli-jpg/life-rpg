@@ -13,23 +13,24 @@ import {
   persistentMultipleTabManager,
 } from "firebase/firestore";
 
-// Строгая конфигурация с родным доменом firebaseapp.com (исключает ошибку 400 redirect_uri_mismatch)
+// Настройки проекта берутся только из .env (шаблон — .env.example).
+// authDomain — родной домен firebaseapp.com (исключает ошибку 400 redirect_uri_mismatch).
+const env = import.meta.env;
 const firebaseConfig = {
-  apiKey:
-    import.meta.env.VITE_FIREBASE_API_KEY ||
-    "AIzaSyBsBT8SJcWgcLlxIogZknYeAPMfZzJh2pw",
-  authDomain: "myherotracker-7afee.firebaseapp.com",
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "myherotracker-7afee",
-  storageBucket:
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
-    "myherotracker-7afee.firebasestorage.app",
-  messagingSenderId:
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || "1098851955086",
-  appId:
-    import.meta.env.VITE_FIREBASE_APP_ID ||
-    "1:1098851955086:web:c48dd2e3acb63c13de34df",
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || "G-XHVRPS8NQ0",
+  apiKey: env.VITE_FIREBASE_API_KEY,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "myherotracker-7afee.firebaseapp.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID,
 };
+
+if (!firebaseConfig.apiKey || !firebaseConfig.projectId) {
+  console.error(
+    "LifeRPG: нет настроек Firebase. Скопируй .env.example в .env и заполни значения.",
+  );
+}
 
 const app = initializeApp(firebaseConfig);
 

@@ -10,7 +10,7 @@ export default function Shop() {
     inventory,
     shopItems,
     buyItem,
-    useItem,
+    consumeItem,
     addShopItem,
     deleteShopItem,
     theme,
@@ -535,7 +535,7 @@ export default function Shop() {
                   </div>
 
                   <button
-                    onClick={() => useItem(item.instanceId)}
+                    onClick={() => consumeItem(item.instanceId)}
                     style={{
                       padding: "8px 14px",
                       borderRadius: "7px",

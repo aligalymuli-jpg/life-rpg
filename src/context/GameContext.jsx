@@ -17,6 +17,7 @@ import {
   TASK_DIFFICULTIES,
 } from "../data/constants";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { calculateXpWithStreak } from "../utils/gameHelpers";
 import {
   SYNC_FIELDS,
   stableStringify,
@@ -590,9 +591,10 @@ export const GameProvider = ({ children, uid }) => {
 
       const currentEnergy = prev.pillars?.energy ?? prev.hp ?? 80;
       // При низкой энергии (< 25%) множитель отключается (защита от выгорания)
-      const multiplier =
-        currentEnergy < 25 ? 1.0 : Math.min(1 + currentStreak * 0.1, 2.0);
-      const earnedXp = Math.floor(baseXp * multiplier);
+      const earnedXp = calculateXpWithStreak(
+        baseXp,
+        currentEnergy < 25 ? 0 : currentStreak,
+      );
 
       let newXp = (prev.xp || 0) + earnedXp;
       let newLevel = prev.level || 1;
@@ -730,10 +732,12 @@ export const GameProvider = ({ children, uid }) => {
     const withinCap = currentRewarded < DAILY_REWARD_CAP;
 
     const currentEnergy = user?.pillars?.energy ?? user?.hp ?? 80;
-    const multiplier =
-      currentEnergy < 25 ? 1.0 : Math.min(1 + (user?.streak || 0) * 0.1, 2.0);
-
-    const earnedXp = withinCap ? Math.floor(diffConfig.xp * multiplier) : 0;
+    const earnedXp = withinCap
+      ? calculateXpWithStreak(
+          diffConfig.xp,
+          currentEnergy < 25 ? 0 : user?.streak || 0,
+        )
+      : 0;
     const earnedGold = withinCap ? diffConfig.gold : 0;
     const pillarDelta = withinCap ? diffConfig.pillarDelta : 1;
     const bossDmg = withinCap ? diffConfig.bossDmg : 5;
@@ -895,7 +899,7 @@ export const GameProvider = ({ children, uid }) => {
     }
   };
 
-  const useItem = (instanceId) => {
+  const consumeItem = (instanceId) => {
     playSound("coin");
     setInventory((prev) =>
       prev.filter((item) => item.instanceId !== instanceId),
@@ -1170,7 +1174,7 @@ export const GameProvider = ({ children, uid }) => {
         applyPenalty,
         claimDailyRecovery,
         buyItem,
-        useItem,
+        consumeItem,
         addShopItem,
         deleteShopItem,
         progressSkill,
