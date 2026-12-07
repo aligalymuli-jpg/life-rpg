@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import { GameContext } from "../context/GameContext";
+import { LIMITS } from "../utils/validation";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
@@ -38,7 +39,7 @@ export default function Shop() {
 
   const handleCreate = (e) => {
     e.preventDefault();
-    if (!newTitle.trim() || newPrice < 1) return;
+    if (!newTitle.trim() || !(Number(newPrice) >= 1)) return;
     addShopItem(newTitle, newDesc, newPrice, newIcon);
     setNewTitle("");
     setNewDesc("");
@@ -257,6 +258,7 @@ export default function Shop() {
                       type="text"
                       placeholder="Название награды (например: Заказать пиццу)"
                       value={newTitle}
+                      maxLength={LIMITS.title}
                       onChange={(e) => setNewTitle(e.target.value)}
                       required
                       style={{
@@ -276,6 +278,7 @@ export default function Shop() {
                     type="text"
                     placeholder="Краткое описание (необязательно)"
                     value={newDesc}
+                    maxLength={LIMITS.desc}
                     onChange={(e) => setNewDesc(e.target.value)}
                     style={{
                       width: "100%",
@@ -320,6 +323,7 @@ export default function Shop() {
                       <input
                         type="number"
                         min="1"
+                        max={LIMITS.price}
                         value={newPrice}
                         onChange={(e) => setNewPrice(e.target.value)}
                         required

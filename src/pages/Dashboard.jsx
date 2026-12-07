@@ -1,5 +1,6 @@
 import { useState, useContext } from "react";
 import { GameContext } from "../context/GameContext";
+import { dayKey } from "../utils/dates";
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
 import { ACHIEVEMENTS, PILLARS } from "../data/constants";
@@ -49,13 +50,12 @@ export default function Dashboard() {
     pillars.energy < 25
       ? "1.0"
       : Math.min(1 + (user.streak || 0) * 0.1, 2).toFixed(1);
-  const todayStr = new Date().toLocaleDateString("ru-RU");
+  const todayStr = dayKey();
   const isRecoveryClaimed = user.lastRecoveryDate === todayStr;
 
   const getTileClassName = ({ date, view }) => {
     if (view === "month") {
-      const dateString = date.toLocaleDateString("ru-RU");
-      const dayData = history[dateString] || history[date.toLocaleDateString()];
+      const dayData = history[dayKey(date)];
       const today = new Date(new Date().setHours(0, 0, 0, 0));
 
       if (dayData) {

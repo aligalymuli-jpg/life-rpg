@@ -1,5 +1,14 @@
-import { useState, useContext, useMemo } from "react";
+import { useState, useContext, useMemo, useEffect } from "react";
 import { GameContext, toMoney } from "../context/GameContext";
+import {
+  ACCOUNTS,
+  computeBalances,
+  expenseByCategory,
+  filterByPeriod,
+  netReserved,
+  sumByType,
+} from "../utils/finance";
+import { LIMITS, cleanMoney } from "../utils/validation";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
@@ -35,7 +44,6 @@ const CATEGORIES = {
   ],
 };
 
-const ACCOUNTS = ["Каспи", "Фридом", "Халык", "Наличными", "Другое"];
 const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000];
 const PIE_COLORS = [
   "#10B981",
@@ -67,6 +75,12 @@ export default function Finance() {
   const [account, setAccount] = useState("Каспи");
   const [note, setNote] = useState("");
   const [justSaved, setJustSaved] = useState("");
+  const [historyLimit, setHistoryLimit] = useState(20);
+  useEffect(() => {
+    if (!justSaved) return;
+    const timer = setTimeout(() => setJustSaved(""), 2500);
+    return () => clearTimeout(timer);
+  }, [justSaved]);
 
   const [period, setPeriod] = useState("month");
 
@@ -89,16 +103,15 @@ export default function Finance() {
   };
 
   const triggerSave = (chosenCategory) => {
-    const cleanAmt = toMoney(amount);
+    const cleanAmt = cleanMoney(amount);
     if (cleanAmt <= 0) return;
     const finalCat = chosenCategory || category;
-    addTransaction(type, cleanAmt, finalCat, note, account);
+    if (!addTransaction(type, cleanAmt, finalCat, note, account)) return;
     setAmount("");
     setNote("");
     setJustSaved(
       `${type === "income" ? "+" : "−"}${cleanAmt.toLocaleString()} ₸ • ${finalCat} (${account})`,
     );
-    setTimeout(() => setJustSaved(""), 2500);
   };
 
   const handleFormSubmit = (e) => {
@@ -108,32 +121,25 @@ export default function Finance() {
 
   const handleCategoryTileClick = (catId) => {
     setCategory(catId);
-    if (toMoney(amount) > 0) {
+    if (cleanMoney(amount) > 0) {
       triggerSave(catId);
     }
   };
 
   const handleAddGoal = (e) => {
     e.preventDefault();
-    if (!goalTitle.trim() || toMoney(goalTarget) <= 0) return;
-    addFinancialGoal(goalTitle, goalTarget);
+    if (!goalTitle.trim() || cleanMoney(goalTarget) <= 0) return;
+    if (!addFinancialGoal(goalTitle, goalTarget)) return;
     setGoalTitle("");
     setGoalTarget("");
   };
 
   // 1. Точный баланс по каждой карте с учетом отложенных в фонды денег ('reserve')
-  const accountBalances = useMemo(() => {
-    return ACCOUNTS.map((accName) => {
-      const sum = transactions
-        .filter((t) => (t.account || "Другое") === accName)
-        .reduce((acc, t) => {
-          const val = toMoney(t.amount);
-          if (t.type === "income") return toMoney(acc + val);
-          return toMoney(acc - val);
-        }, 0);
-      return { name: accName, sum };
-    });
-  }, [transactions]);
+  // Неизвестные счета попадают в «Другое», возвраты из копилок — в плюс.
+  const accountBalances = useMemo(
+    () => computeBalances(transactions),
+    [transactions],
+  );
 
   const totalLiquidCash = useMemo(
     () => accountBalances.reduce((acc, a) => toMoney(acc + a.sum), 0),
@@ -146,60 +152,33 @@ export default function Finance() {
     [financialGoals],
   );
 
-  // 2. Аналитика и инсайты по периоду
-  const now = new Date();
-  const currentMonth = now.getMonth();
-  const currentYear = now.getFullYear();
+  // 2. Аналитика и инсайты по периоду.
+  // Ключ месяца как строка: новый Date на каждом рендере больше не ломает useMemo.
+  const nowKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+  })();
 
   const filteredTx = useMemo(() => {
-    if (period === "all") return transactions;
-    return transactions.filter((t) => {
-      const d = new Date(t.date);
-      return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
-    });
-  }, [transactions, period, currentMonth, currentYear]);
+    const [y, m, d] = nowKey.split("-").map(Number);
+    return filterByPeriod(transactions, period, new Date(y, m, d));
+  }, [transactions, period, nowKey]);
 
-  const totalIncome = useMemo(
-    () =>
-      filteredTx
-        .filter((t) => t.type === "income")
-        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
-    [filteredTx],
-  );
-
+  const totalIncome = useMemo(() => sumByType(filteredTx, "income"), [filteredTx]);
   const totalExpense = useMemo(
-    () =>
-      filteredTx
-        .filter((t) => t.type === "expense")
-        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
+    () => sumByType(filteredTx, "expense"),
     [filteredTx],
   );
-
-  const totalReservedPeriod = useMemo(
-    () =>
-      filteredTx
-        .filter((t) => t.type === "reserve")
-        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
-    [filteredTx],
-  );
+  // Чистый перевод в копилки за период: переводы минус возвраты из закрытых фондов.
+  const totalReservedPeriod = useMemo(() => netReserved(filteredTx), [filteredTx]);
 
   const netFlow = toMoney(totalIncome - totalExpense - totalReservedPeriod);
 
-  const pieData = useMemo(() => {
-    const map = {};
-    filteredTx
-      .filter((t) => t.type === "expense")
-      .forEach((t) => {
-        map[t.category] = toMoney((map[t.category] || 0) + toMoney(t.amount));
-      });
-    return Object.keys(map)
-      .map((key) => ({ name: key, value: map[key] }))
-      .sort((a, b) => b.value - a.value);
-  }, [filteredTx]);
+  const pieData = useMemo(() => expenseByCategory(filteredTx), [filteredTx]);
 
   const insights = useMemo(() => {
     const list = [];
-    const dayOfMonth = Math.max(1, now.getDate());
+    const dayOfMonth = Math.max(1, Number(nowKey.split("-")[2]) || 1);
     const dailyBurn = Math.round(totalExpense / dayOfMonth);
 
     if (totalExpense > 0 && period === "month") {
@@ -246,7 +225,7 @@ export default function Finance() {
     totalIncome,
     pieData,
     period,
-    now,
+    nowKey,
     c.blue,
     c.amber,
     c.green,
@@ -468,6 +447,8 @@ export default function Finance() {
                 type="number"
                 step="any"
                 inputMode="decimal"
+                min="0"
+                max={LIMITS.money}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0 ₸"
@@ -646,6 +627,7 @@ export default function Finance() {
               <input
                 type="text"
                 value={note}
+                maxLength={LIMITS.note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Заметка (необязательно)..."
                 style={{
@@ -775,6 +757,7 @@ export default function Finance() {
                   type="text"
                   placeholder="На что копим?"
                   value={goalTitle}
+                  maxLength={LIMITS.title}
                   onChange={(e) => setGoalTitle(e.target.value)}
                   style={{ ...inputStyle, flex: "2 1 140px" }}
                   required
@@ -782,6 +765,9 @@ export default function Finance() {
                 <input
                   type="number"
                   placeholder="Цель ₸"
+                  inputMode="decimal"
+                  min="1"
+                  max={LIMITS.money}
                   value={goalTarget}
                   onChange={(e) => setGoalTarget(e.target.value)}
                   style={{ ...inputStyle, flex: "1 1 90px" }}
@@ -875,7 +861,23 @@ export default function Finance() {
                           {goal.title}
                         </strong>
                         <button
-                          onClick={() => deleteFinancialGoal(goal.id)}
+                          aria-label={`Удалить копилку ${goal.title}`}
+                          title="Удалить копилку"
+                          onClick={() => {
+                            const saved = toMoney(goal.current);
+                            const noReturn = depositAccount === "Без списания";
+                            const msg =
+                              saved > 0
+                                ? noReturn
+                                  ? `Удалить копилку «${goal.title}»?
+Выбрано «Без списания»: ${saved.toLocaleString()} ₸ не вернутся ни на один счёт.`
+                                  : `Удалить копилку «${goal.title}»?
+${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}».`
+                                : `Удалить копилку «${goal.title}»?`;
+                            if (window.confirm(msg)) {
+                              deleteFinancialGoal(goal.id, depositAccount);
+                            }
+                          }}
                           style={{
                             background: "none",
                             border: "none",
@@ -930,6 +932,9 @@ export default function Finance() {
                         <input
                           type="number"
                           placeholder="Сумма пополнения..."
+                          inputMode="decimal"
+                          min="0"
+                          max={LIMITS.money}
                           value={depositAmount[goal.id] || ""}
                           onChange={(e) =>
                             setDepositAmount({
@@ -947,7 +952,7 @@ export default function Finance() {
                         />
                         <button
                           onClick={() => {
-                            if (toMoney(depositAmount[goal.id]) > 0) {
+                            if (cleanMoney(depositAmount[goal.id]) > 0) {
                               updateFinancialGoal(
                                 goal.id,
                                 depositAmount[goal.id],
@@ -1384,7 +1389,7 @@ export default function Finance() {
             <div
               style={{ display: "flex", flexDirection: "column", gap: "8px" }}
             >
-              {filteredTx.slice(0, 20).map((t) => (
+              {filteredTx.slice(0, historyLimit).map((t) => (
                 <div
                   key={t.id}
                   style={{
@@ -1432,7 +1437,7 @@ export default function Finance() {
                     <span
                       style={{
                         color:
-                          t.type === "income"
+                          t.type === "income" || t.type === "release"
                             ? c.green
                             : t.type === "reserve"
                               ? c.blue
@@ -1441,11 +1446,22 @@ export default function Finance() {
                         fontSize: "14px",
                       }}
                     >
-                      {t.type === "income" ? "+" : "−"}
+                      {t.type === "income" || t.type === "release" ? "+" : "−"}
                       {toMoney(t.amount).toLocaleString()} ₸
                     </span>
                     <button
-                      onClick={() => deleteTransaction(t.id)}
+                      aria-label="Удалить запись"
+                      title="Удалить запись"
+                      onClick={() => {
+                        const label = `${t.category} • ${toMoney(t.amount).toLocaleString()} ₸`;
+                        const extra =
+                          t.goalId && t.type === "reserve"
+                            ? " Сумма вернётся на счёт и спишется из копилки."
+                            : "";
+                        if (window.confirm(`Удалить запись «${label}»?${extra}`)) {
+                          deleteTransaction(t.id);
+                        }
+                      }}
                       style={{
                         background: "none",
                         border: "none",
@@ -1460,6 +1476,39 @@ export default function Finance() {
                   </div>
                 </div>
               ))}
+              {filteredTx.length === 0 && (
+                <div
+                  style={{
+                    color: c.muted,
+                    fontSize: "13px",
+                    textAlign: "center",
+                    padding: "18px 12px",
+                    background: c.card,
+                    border: `1px dashed ${c.border}`,
+                    borderRadius: "16px",
+                  }}
+                >
+                  За этот период записей нет. Добавь доход или расход на вкладке «Запись».
+                </div>
+              )}
+              {filteredTx.length > historyLimit && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryLimit((n) => n + 30)}
+                  style={{
+                    background: "transparent",
+                    border: `1px solid ${c.border}`,
+                    color: c.text,
+                    borderRadius: "14px",
+                    padding: "12px",
+                    fontSize: "13px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  Показать ещё ({filteredTx.length - historyLimit})
+                </button>
+              )}
             </div>
           </motion.div>
         )}

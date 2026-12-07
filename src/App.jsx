@@ -1,11 +1,22 @@
-import { useState, useContext, useEffect } from "react";
+import { useState, useContext, useEffect, lazy, Suspense } from "react";
 import { GameProvider, GameContext } from "./context/GameContext";
-import Dashboard from "./pages/Dashboard";
 import NewTasks from "./pages/NewTasks";
-import Skills from "./pages/Skills";
-import Finance from "./pages/Finance";
-import Journal from "./pages/Journal";
-import Login from "./pages/Login";
+
+// Тяжёлые экраны (графики, календарь, вход) грузятся отдельными файлами по требованию:
+// первый экран открывается быстрее. Service worker кэширует их для офлайна.
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Skills = lazy(() => import("./pages/Skills"));
+const Finance = lazy(() => import("./pages/Finance"));
+const Journal = lazy(() => import("./pages/Journal"));
+const Login = lazy(() => import("./pages/Login"));
+
+function PageFallback() {
+  return (
+    <div style={{ maxWidth: "580px", margin: "0 auto", padding: "8px 18px" }}>
+      <div className="skeleton-box" style={{ height: "120px", borderRadius: "22px" }} />
+    </div>
+  );
+}
 import LevelUpModal from "./ui/LevelUpModal";
 import { Icon } from "./ui/Icons";
 import { motion, AnimatePresence } from "framer-motion";
@@ -25,7 +36,37 @@ function GameInterface() {
   const { user, showLevelModal, setShowLevelModal, theme, toggleTheme } =
     useContext(GameContext);
 
-  const handleLogout = () => signOut(auth);
+  const handleLogout = () => {
+    if (window.confirm("Выйти из аккаунта на этом устройстве?")) signOut(auth);
+  };
+
+  // Экранная клавиатура: пока фокус в поле ввода, прячем нижнее меню.
+  useEffect(() => {
+    const isTextField = (el) =>
+      el &&
+      (el.tagName === "TEXTAREA" ||
+        el.tagName === "SELECT" ||
+        (el.tagName === "INPUT" &&
+          !["checkbox", "radio", "button", "submit", "range"].includes(el.type)));
+    const onFocusIn = (e) => {
+      if (isTextField(e.target)) document.body.classList.add("kb-open");
+    };
+    const onFocusOut = () => {
+      // Ждём, куда перейдёт фокус: при переходе между полями меню не мигает.
+      setTimeout(() => {
+        if (!isTextField(document.activeElement)) {
+          document.body.classList.remove("kb-open");
+        }
+      }, 50);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+      document.body.classList.remove("kb-open");
+    };
+  }, []);
   const isLight = theme === "light";
 
   const c = {
@@ -41,7 +82,7 @@ function GameInterface() {
   return (
     <div
       className={`app-container ${theme}-theme`}
-      style={{ background: c.bg, color: c.text, minHeight: "100vh" }}
+      style={{ background: c.bg, color: c.text, minHeight: "100dvh" }}
     >
       <style>{`
         .desktop-nav {
@@ -72,7 +113,7 @@ function GameInterface() {
           display: none; position: fixed; bottom: 0; left: 0; right: 0;
           background: ${c.surface}; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
           border-top: 1px solid ${c.border};
-          padding: 8px 10px 22px 10px; z-index: 9999;
+          padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 12px)) 10px; z-index: 9999;
           justify-content: space-around; align-items: center; gap: 4px;
         }
         .mobile-btn {
@@ -88,8 +129,11 @@ function GameInterface() {
           .desktop-nav { display: none; }
           .mobile-header { display: flex; }
           .mobile-nav { display: flex; }
-          .app-container { padding-bottom: 92px; }
+          .app-container { padding-bottom: calc(80px + env(safe-area-inset-bottom, 12px)); }
+          /* Открыта экранная клавиатура: нижнее меню не перекрывает поле ввода */
+          body.kb-open .mobile-nav { display: none; }
         }
+        .mobile-header { padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
       `}</style>
 
       <LevelUpModal
@@ -128,6 +172,7 @@ function GameInterface() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
+                aria-current={isActive ? "page" : undefined}
                 className={`desktop-btn ${isActive ? "active" : ""}`}
               >
                 <Icon
@@ -242,6 +287,8 @@ function GameInterface() {
           </div>
           <button
             onClick={toggleTheme}
+            title="Сменить тему"
+            aria-label="Сменить тему"
             style={{
               background: c.pillBg,
               border: `1px solid ${c.border}`,
@@ -264,6 +311,7 @@ function GameInterface() {
           <button
             onClick={handleLogout}
             title="Выйти"
+            aria-label="Выйти"
             style={{
               background: c.pillBg,
               border: `1px solid ${c.border}`,
@@ -290,6 +338,7 @@ function GameInterface() {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
+              aria-current={isActive ? "page" : undefined}
               className={`mobile-btn ${isActive ? "active" : ""}`}
             >
               <div
@@ -330,11 +379,13 @@ function GameInterface() {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18, ease: "easeOut" }}
           >
-            {activeTab === "dashboard" && <Dashboard />}
-            {activeTab === "tasks" && <NewTasks />}
-            {activeTab === "journal" && <Journal />}
-            {activeTab === "finance" && <Finance />}
-            {activeTab === "skills" && <Skills />}
+            <Suspense fallback={<PageFallback />}>
+              {activeTab === "dashboard" && <Dashboard />}
+              {activeTab === "tasks" && <NewTasks />}
+              {activeTab === "journal" && <Journal />}
+              {activeTab === "finance" && <Finance />}
+              {activeTab === "skills" && <Skills />}
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </div>
@@ -389,7 +440,12 @@ export default function App() {
     );
   }
 
-  if (!currentUser) return <Login />;
+  if (!currentUser)
+    return (
+      <Suspense fallback={<div style={{ background: "#0E1116", minHeight: "100dvh" }} />}>
+        <Login />
+      </Suspense>
+    );
 
   return (
     <GameProvider uid={currentUser.uid}>

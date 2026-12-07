@@ -1,5 +1,5 @@
 import { useState, useEffect, useContext, useCallback } from "react";
-import { collection, getDocs, query, limit } from "firebase/firestore";
+import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { db } from "../firebase";
 import { GameContext } from "../context/GameContext";
 import { motion } from "framer-motion";
@@ -9,6 +9,7 @@ import { Icon } from "../ui/Icons";
 export default function Tavern() {
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const { theme } = useContext(GameContext);
 
   const isLight = theme === "light";
@@ -22,9 +23,12 @@ export default function Tavern() {
 
   const fetchPlayers = useCallback(async () => {
     setLoading(true);
+    setLoadError("");
     try {
       const leaderboardRef = collection(db, "leaderboard");
-      const q = query(leaderboardRef, limit(50));
+      // Топ-50 по уровню выбирает сервер: раньше приходили случайные 50 карточек,
+      // и при большом числе игроков лидеры могли не попасть в список.
+      const q = query(leaderboardRef, orderBy("level", "desc"), limit(50));
       const querySnapshot = await getDocs(q);
 
       let fetchedPlayers = [];
@@ -48,7 +52,10 @@ export default function Tavern() {
 
       setPlayers(fetchedPlayers);
     } catch (error) {
-      console.error("Ошибка загрузки рейтинга:", error);
+      console.error("Ошибка загрузки рейтинга:", error?.code || error);
+      setLoadError(
+        "Не получилось загрузить рейтинг. Проверь интернет и нажми «Обновить».",
+      );
     } finally {
       setLoading(false);
     }
@@ -258,7 +265,25 @@ export default function Tavern() {
             );
           })}
 
-          {players.length === 0 && (
+          {loadError && (
+            <div
+              role="alert"
+              style={{
+                textAlign: "center",
+                padding: "20px",
+                background: c.card,
+                borderRadius: "10px",
+                border: "1px solid rgba(251, 113, 133, 0.4)",
+                color: "#FB7185",
+                fontSize: "13px",
+                fontWeight: 600,
+              }}
+            >
+              {loadError}
+            </div>
+          )}
+
+          {players.length === 0 && !loadError && (
             <div
               style={{
                 textAlign: "center",

@@ -1,5 +1,6 @@
 import { useState, useContext, useMemo } from "react";
 import { GameContext } from "../context/GameContext";
+import { LIMITS } from "../utils/validation";
 import {
   JOURNAL_STATES,
   JOURNAL_TRIGGERS,
@@ -307,6 +308,7 @@ export default function Journal() {
         <textarea
           placeholder="Выгрузи мысли, чтобы освободить голову перед сном..."
           value={text}
+          maxLength={LIMITS.journal}
           onChange={(e) => setText(e.target.value)}
           style={{
             width: "100%",
@@ -448,7 +450,12 @@ export default function Journal() {
                   </div>
 
                   <button
-                    onClick={() => deleteJournalEntry(entry.id)}
+                    aria-label="Удалить запись"
+                    onClick={() => {
+                      if (window.confirm("Удалить эту запись из Летописи?")) {
+                        deleteJournalEntry(entry.id);
+                      }
+                    }}
                     title="Удалить запись"
                     style={{
                       background: "transparent",

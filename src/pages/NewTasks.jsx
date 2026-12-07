@@ -1,5 +1,6 @@
 import { useState, useContext } from "react";
 import { GameContext, DAILY_REWARD_CAP } from "../context/GameContext";
+import { LIMITS } from "../utils/validation";
 import { BAD_HABITS, PILLARS, TASK_DIFFICULTIES } from "../data/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
@@ -757,6 +758,7 @@ export default function NewTasks() {
                 autoFocus
                 type="text"
                 placeholder="Что конкретно нужно сделать?"
+                maxLength={LIMITS.title}
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
                 required

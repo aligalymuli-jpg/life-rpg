@@ -1,33 +1,63 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // 1. ЛИЧНЫЕ ДАННЫЕ (Дневник, Финансы, Задачи):
-    // Читать и изменять может ТОЛЬКО сам владелец аккаунта
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
 
-      // Дневник и транзакции по месяцам (users/{uid}/journal/2026-12 и т.п.):
-      // доступ тоже только у владельца.
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    // 1. ЛИЧНЫЕ ДАННЫЕ (Дневник, Финансы, Задачи):
+    // Читать и изменять может ТОЛЬКО сам владелец аккаунта.
+    match /users/{userId} {
+      allow read, write: if isOwner(userId);
+
+      // Дневник и транзакции по месяцам (users/{uid}/journal/2026-12 и т.п.).
+      // Имя документа — месяц ГГГГ-ММ (или «no-date» для старых записей без даты),
+      // внутри только карта entries.
       match /{collection}/{month} {
-        allow read, write: if request.auth != null
-                           && request.auth.uid == userId
-                           && collection in ['journal', 'transactions'];
+        allow read, delete: if isOwner(userId)
+                            && collection in ['journal', 'transactions'];
+        allow create, update: if isOwner(userId)
+                              && collection in ['journal', 'transactions']
+                              && (month.matches('^[0-9]{4}-[0-9]{2}$') || month == 'no-date')
+                              && request.resource.data.keys().hasOnly(['entries'])
+                              && request.resource.data.entries is map;
       }
     }
 
     // 2. ПУБЛИЧНЫЙ РЕЙТИНГ (Таверна):
-    // Читать могут все авторизованные игроки, а записывать — только владелец в свою карточку с проверкой чисел
+    // Читать могут все вошедшие игроки. Писать — только владелец в свою карточку,
+    // и только имя, уровень, XP, золото и время обновления (без почты и прочего).
+    function validLeaderboard(data) {
+      return data.name is string
+          && data.name.size() > 0
+          && data.name.size() <= 40
+          && data.level is int
+          && data.level >= 1
+          && data.level <= 10000
+          && data.xp is number
+          && data.xp >= 0
+          && data.gold is number
+          && data.gold >= 0
+          && data.gold <= 1000000000000
+          && (!('updatedAt' in data) || data.updatedAt is string);
+    }
+
     match /leaderboard/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null 
-                   && request.auth.uid == userId
-                   && request.resource.data.level is number
-                   && request.resource.data.level >= 1
-                   && request.resource.data.gold is number
-                   && request.resource.data.gold >= 0
-                   && request.resource.data.xp is number
-                   && request.resource.data.xp >= 0;
+      allow read: if signedIn();
+      allow create: if isOwner(userId)
+                    && request.resource.data.keys().hasOnly(['name', 'level', 'xp', 'gold', 'updatedAt'])
+                    && validLeaderboard(request.resource.data);
+      // Старые карточки могли содержать лишние поля: проверяем только то, что меняется.
+      allow update: if isOwner(userId)
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['name', 'level', 'xp', 'gold', 'updatedAt'])
+                    && validLeaderboard(request.resource.data);
+      allow delete: if isOwner(userId);
     }
   }
 }

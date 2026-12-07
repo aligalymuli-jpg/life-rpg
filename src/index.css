@@ -26,6 +26,7 @@ body {
 #root {
   width: 100%;
   min-height: 100vh;
+  min-height: 100dvh;
   text-align: left;
   border: none;
 }
@@ -131,4 +132,36 @@ textarea {
 .react-calendar__tile--gray {
   background: rgba(148, 163, 184, 0.05) !important;
   color: #475569 !important;
+}
+
+/* Видимый фокус для клавиатуры (мышь и тап его не показывают) */
+:focus-visible {
+  outline: 2px solid #10b981;
+  outline-offset: 2px;
+}
+
+/* На телефонах поля ввода не мельче 16px: иначе iOS увеличивает страницу
+   при фокусе. Поэтому масштабирование больше не запрещено в viewport. */
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+
+/* Длинные слова и ссылки не раздвигают карточки на узких экранах */
+body {
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

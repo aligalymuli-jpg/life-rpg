@@ -1,4 +1,11 @@
-import { createContext, useState, useEffect, useRef, useMemo } from "react";
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   collection,
   deleteField,
@@ -17,7 +24,21 @@ import {
   TASK_DIFFICULTIES,
 } from "../data/constants";
 import { useLocalStorage } from "../hooks/useLocalStorage";
-import { calculateXpWithStreak } from "../utils/gameHelpers";
+import {
+  applyReward,
+  previewXp,
+  rateDay,
+  revertReward,
+} from "../utils/progression";
+import { dayKey, dayKeyOfIso } from "../utils/dates";
+import {
+  LIMITS,
+  cleanIcon,
+  cleanInt,
+  cleanMoney,
+  cleanText,
+} from "../utils/validation";
+import { ACCOUNTS, FALLBACK_ACCOUNT } from "../utils/finance";
 import {
   SYNC_FIELDS,
   stableStringify,
@@ -37,6 +58,14 @@ export const GameContext = createContext();
 
 export const DAILY_REWARD_CAP = 6;
 export const toMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
+// Уникальный числовой id: метка времени в микросекундах + случайный хвост.
+// Date.now() сам по себе совпадал при двойном тапе, и запись затирала соседнюю.
+let lastIdBase = 0;
+const makeId = () => {
+  const base = Date.now() * 1000 + Math.floor(Math.random() * 1000);
+  lastIdBase = Math.max(base, lastIdBase + 1);
+  return lastIdBase;
+};
 const clamp = (val, min = 0, max = 100) =>
   Math.min(max, Math.max(min, Math.round(Number(val) || 0)));
 
@@ -58,7 +87,7 @@ const DEFAULT_TUTORIALS = {
 
 // Приводит профиль героя к актуальному формату (мягкая миграция старых аккаунтов).
 const normalizeUser = (rawUser) => {
-  const todayStr = new Date().toLocaleDateString("ru-RU");
+  const todayStr = dayKey();
   if (!rawUser) {
     return {
       level: 1,
@@ -177,6 +206,44 @@ export const GameProvider = ({ children, uid }) => {
   const [showLevelModal, setShowLevelModal] = useState(false);
   const [theme, setTheme] = useLocalStorage("rpg_theme", "dark");
 
+  // Свежие значения состояния для таймеров и обработчиков (без устаревших замыканий).
+  const latestRef = useRef({});
+  latestRef.current = { user, habits, skills, boss, financialGoals };
+
+  // Всплывающие уведомления вместо alert(): не блокируют экран и не ломают PWA.
+  const [toasts, setToasts] = useState([]);
+  const toastTimersRef = useRef(new Set());
+  const notify = useCallback((text, tone = "info") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    const timer = setTimeout(() => {
+      toastTimersRef.current.delete(timer);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4500);
+    toastTimersRef.current.add(timer);
+  }, []);
+  const dismissToast = useCallback(
+    (id) => setToasts((prev) => prev.filter((t) => t.id !== id)),
+    [],
+  );
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => timers.forEach(clearTimeout);
+  }, []);
+
+  // Новый уровень: звук и окно поздравления. Срабатывает только на рост уровня
+  // после загрузки (в т.ч. если уровень поднялся на другом устройстве).
+  const prevLevelRef = useRef(null);
+  useEffect(() => {
+    const level = user?.level;
+    if (level == null) return;
+    if (prevLevelRef.current != null && level > prevLevelRef.current) {
+      playSound("levelup");
+      setShowLevelModal(true);
+    }
+    prevLevelRef.current = level;
+  }, [user?.level]);
+
   const toggleTheme = () => {
     playSound("coin");
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
@@ -185,7 +252,9 @@ export const GameProvider = ({ children, uid }) => {
   // === 1. ЗАГРУЗКА, МИГРАЦИЯ И ЖИВАЯ СИНХРОНИЗАЦИЯ ДАННЫХ ===
   // Слушаем документ игрока в реальном времени: изменения с другого устройства
   // (телефон / ноутбук) сразу появляются здесь, и устаревшая копия их не затрёт.
-  const setters = {
+  // Сеттеры useState стабильны, поэтому объект создаём один раз.
+  const setters = useMemo(
+    () => ({
     user: setUser,
     habits: setHabits,
     inventory: setInventory,
@@ -196,7 +265,9 @@ export const GameProvider = ({ children, uid }) => {
     tutorials: setTutorials,
     financialGoals: setFinancialGoals,
     fcmToken: setFcmToken,
-  };
+    }),
+    [],
+  );
 
   useEffect(() => {
     if (!uid) return;
@@ -296,7 +367,7 @@ export const GameProvider = ({ children, uid }) => {
       unsubscribe();
       clearTimeout(offlineTimer);
     };
-  }, [uid]);
+  }, [uid, setters]);
 
   // === 1б. ДНЕВНИК И ТРАНЗАКЦИИ ПО МЕСЯЦАМ ===
   useEffect(() => {
@@ -360,7 +431,10 @@ export const GameProvider = ({ children, uid }) => {
       doc(db, "users", uid, name, monthKey(clean)),
       { entries: { [String(clean.id)]: clean } },
       { merge: true },
-    ).catch((error) => console.error(`Ошибка сохранения (${name}):`, error));
+    ).catch((error) => {
+      console.error(`Ошибка сохранения (${name}):`, error?.code || error);
+      notify("Запись не сохранилась в облаке. Проверь вход и попробуй ещё раз.", "error");
+    });
   };
 
   const removeEntry = (name, id, list) => {
@@ -376,50 +450,40 @@ export const GameProvider = ({ children, uid }) => {
       deleteField(),
     ).catch((error) => {
       if (error?.code !== "not-found") {
-        console.error(`Ошибка удаления (${name}):`, error);
+        console.error(`Ошибка удаления (${name}):`, error?.code || error);
+        notify("Не получилось удалить запись в облаке.", "error");
       }
     });
   };
 
+  const hasUser = Boolean(user);
   // === 2. АВТО-СБРОС ДНЯ В ПОЛНОЧЬ И ПРОВЕРКА СЕРИИ (БЕЗ ТОКСИЧНОГО ОБНУЛЕНИЯ) ===
   useEffect(() => {
     // Ждём свежих данных с сервера: иначе сброс дня по устаревшему кэшу
     // мог бы стереть задачи, отмеченные сегодня на другом устройстве.
-    if (loadingCloud || !user || !canWrite) return;
+    if (loadingCloud || !hasUser || !canWrite) return;
 
     const checkNewDay = () => {
-      const todayStr = new Date().toLocaleDateString("ru-RU");
-      const lastReset = user.lastResetDate || todayStr;
+      const todayStr = dayKey();
+      const lastReset = latestRef.current.user?.lastResetDate || todayStr;
 
       if (lastReset !== todayStr) {
-        setHabits((prevHabits) => {
-          const completedCount = prevHabits.filter((h) => h.isCompleted).length;
-          const totalCount = prevHabits.length;
-
-          if (totalCount > 0) {
-            let rating = "D";
-            const percent = completedCount / totalCount;
-            if (percent === 1) rating = "S";
-            else if (percent >= 0.7) rating = "A";
-            else if (percent >= 0.4) rating = "B";
-            else if (percent > 0) rating = "C";
-
-            setHistory((prevHistory) => ({
-              ...prevHistory,
-              [lastReset]: {
-                completed: completedCount,
-                total: totalCount,
-                rating,
-              },
-            }));
-          }
-
-          return prevHabits.map((h) => ({
+        // Оценку дня считаем по свежим задачам до сброса (не внутри setState:
+        // функции-обновители React может вызвать дважды).
+        const dayResult = rateDay(latestRef.current.habits);
+        if (dayResult) {
+          setHistory((prevHistory) => ({
+            ...prevHistory,
+            [lastReset]: dayResult,
+          }));
+        }
+        setHabits((prevHabits) =>
+          prevHabits.map((h) => ({
             ...h,
             isCompleted: false,
             lastReward: null,
-          }));
-        });
+          })),
+        );
 
         // Мягкое восстановление энергии во сне (+10) и сброс дневного лимита наград
         setUser((prev) => {
@@ -441,20 +505,22 @@ export const GameProvider = ({ children, uid }) => {
     checkNewDay();
     const midnightTimer = setInterval(checkNewDay, 60000);
     return () => clearInterval(midnightTimer);
-  }, [loadingCloud, canWrite, user?.lastResetDate]);
+  }, [loadingCloud, canWrite, hasUser, user?.lastResetDate]);
 
   // === 3. СОХРАНЕНИЕ ТОЛЬКО ИЗМЕНЁННЫХ ПОЛЕЙ (DEBOUNCE 1 СЕК) ===
   // Сохраняем не весь документ, а только поля, которые изменились на ЭТОМ устройстве.
   saveNowRef.current = () => {
     if (loadingCloud || !user || !uid || !canWrite) return;
 
-    const fallbackNick = auth.currentUser?.email
-      ? auth.currentUser.email.split("@")[0]
-      : "Участник системы";
+    // В публичный рейтинг уходит только имя (без почты): displayName,
+    // ник из регистрации или нейтральное «Герой».
     const playerName =
-      auth.currentUser?.displayName ||
-      localStorage.getItem("rpg_custom_name") ||
-      fallbackNick;
+      cleanText(
+        auth.currentUser?.displayName ||
+          localStorage.getItem("rpg_custom_name") ||
+          "Герой",
+        LIMITS.name,
+      ) || "Герой";
     const playerEmail = auth.currentUser?.email || "Без почты";
 
     const { changes, snapshot } = diffForSave(
@@ -554,105 +620,25 @@ export const GameProvider = ({ children, uid }) => {
     setTutorials((prev) => ({ ...prev, [pageId]: false }));
   };
 
-  // Начисление наград с учетом устойчивой серии (Grace Day), столпов и дополнительных статов
+  // Начисление наград с учетом устойчивой серии (Grace Day), столпов и дополнительных статов.
+  // Расчёт — чистая функция applyReward (utils/progression.js); звук нового уровня
+  // и окно поздравления включает эффект на user.level, а не обновитель состояния.
   const giveReward = (
     baseXp,
     goldAmount,
     pillarDeltas = {},
     extraUpdates = {},
   ) => {
-    setUser((prev) => {
-      const today = new Date().toLocaleDateString("ru-RU");
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = yesterday.toLocaleDateString("ru-RU");
-
-      const twoDaysAgo = new Date();
-      twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-      const twoDaysAgoStr = twoDaysAgo.toLocaleDateString("ru-RU");
-
-      let currentStreak = prev.streak || 0;
-      let graceUsedDate = prev.graceUsedDate || null;
-
-      if (prev.lastActiveDate !== today) {
-        if (prev.lastActiveDate === yesterdayStr) {
-          currentStreak += 1;
-        } else if (
-          prev.lastActiveDate === twoDaysAgoStr &&
-          graceUsedDate !== yesterdayStr
-        ) {
-          // Сработала заморозка серии (1 пропущенный день не обнуляет стрик!)
-          currentStreak += 1;
-          graceUsedDate = yesterdayStr;
-        } else {
-          currentStreak = 1;
-        }
-      }
-
-      const currentEnergy = prev.pillars?.energy ?? prev.hp ?? 80;
-      // При низкой энергии (< 25%) множитель отключается (защита от выгорания)
-      const earnedXp = calculateXpWithStreak(
-        baseXp,
-        currentEnergy < 25 ? 0 : currentStreak,
-      );
-
-      let newXp = (prev.xp || 0) + earnedXp;
-      let newLevel = prev.level || 1;
-      let newMaxXp = prev.maxXp || 100;
-
-      let leveledUp = false;
-      while (newXp >= newMaxXp) {
-        newLevel += 1;
-        newXp -= newMaxXp;
-        newMaxXp = Math.floor(newMaxXp * 1.5);
-        leveledUp = true;
-      }
-
-      if (leveledUp) {
-        playSound("levelup");
-        setShowLevelModal(true);
-      } else if (baseXp > 0 || goldAmount > 0) {
-        playSound("coin");
-      }
-
-      const prevPillars = prev.pillars || {
-        physical: 60,
-        mental: 60,
-        energy: 80,
-      };
-      const updatedPillars = {
-        physical: clamp(prevPillars.physical + (pillarDeltas.physical || 0)),
-        mental: clamp(prevPillars.mental + (pillarDeltas.mental || 0)),
-        energy: clamp(prevPillars.energy + (pillarDeltas.energy || 0)),
-      };
-
-      const nextStats = extraUpdates.legacyStatKey
-        ? {
-            ...prev.stats,
-            [extraUpdates.legacyStatKey]:
-              (prev.stats?.[extraUpdates.legacyStatKey] || 1) + 1,
-          }
-        : prev.stats;
-
-      return {
-        ...prev,
-        stats: nextStats,
-        totalTasks:
-          (prev.totalTasks || 0) + (extraUpdates.totalTasksDelta || 0),
-        dailyRewardedCount:
-          (prev.dailyRewardedCount || 0) +
-          (extraUpdates.dailyRewardedDelta || 0),
-        xp: newXp,
-        gold: toMoney((prev.gold || 0) + goldAmount),
-        level: newLevel,
-        maxXp: newMaxXp,
-        streak: currentStreak,
-        graceUsedDate,
-        lastActiveDate: today,
-        hp: updatedPillars.energy,
-        pillars: updatedPillars,
-      };
-    });
+    if (baseXp > 0 || goldAmount > 0) playSound("coin");
+    setUser(
+      (prev) =>
+        applyReward(prev, {
+          baseXp,
+          gold: goldAmount,
+          pillarDeltas,
+          extra: extraUpdates,
+        }).user,
+    );
   };
 
   // Выполнение ИЛИ отмена выполнения задачи (Честный Undo против накрутки)
@@ -660,7 +646,7 @@ export const GameProvider = ({ children, uid }) => {
     const habit = habits.find((h) => h.id === id);
     if (!habit) return;
 
-    // 1. Если задача уже выполнена — делаем честный UNDO (возврат наград)
+    // 1. Если задача уже выполнена — делаем честный UNDO (возврат наград, включая уровень)
     if (habit.isCompleted) {
       const snap = habit.lastReward || {
         xp: 0,
@@ -676,35 +662,7 @@ export const GameProvider = ({ children, uid }) => {
           h.id === id ? { ...h, isCompleted: false, lastReward: null } : h,
         ),
       );
-
-      setUser((prev) => {
-        const p = prev.pillars || { physical: 60, mental: 60, energy: 80 };
-        const updatedPillars = {
-          ...p,
-          [snap.pillar]: clamp(
-            (p[snap.pillar] || 60) - (snap.pillarDelta || 0),
-          ),
-        };
-        const legacyStatKey = habit.stat || "str";
-        return {
-          ...prev,
-          xp: Math.max(0, (prev.xp || 0) - (snap.xp || 0)),
-          gold: Math.max(0, toMoney((prev.gold || 0) - (snap.gold || 0))),
-          totalTasks: Math.max(0, (prev.totalTasks || 1) - 1),
-          dailyRewardedCount: snap.countedInCap
-            ? Math.max(0, (prev.dailyRewardedCount || 1) - 1)
-            : prev.dailyRewardedCount || 0,
-          hp: updatedPillars.energy,
-          pillars: updatedPillars,
-          stats: {
-            ...prev.stats,
-            [legacyStatKey]: Math.max(
-              1,
-              (prev.stats?.[legacyStatKey] || 2) - 1,
-            ),
-          },
-        };
-      });
+      setUser((prev) => revertReward(prev, snap, habit.stat || "str"));
 
       if (snap.bossDmg > 0) {
         setBoss((prev) =>
@@ -730,14 +688,10 @@ export const GameProvider = ({ children, uid }) => {
 
     const currentRewarded = user?.dailyRewardedCount || 0;
     const withinCap = currentRewarded < DAILY_REWARD_CAP;
-
-    const currentEnergy = user?.pillars?.energy ?? user?.hp ?? 80;
-    const earnedXp = withinCap
-      ? calculateXpWithStreak(
-          diffConfig.xp,
-          currentEnergy < 25 ? 0 : user?.streak || 0,
-        )
-      : 0;
+    const baseXp = withinCap ? diffConfig.xp : 0;
+    // Снимок считаем той же функцией, что и начисление (с учётом роста серии),
+    // поэтому Undo снимает ровно столько опыта, сколько было начислено.
+    const earnedXp = previewXp(user, baseXp);
     const earnedGold = withinCap ? diffConfig.gold : 0;
     const pillarDelta = withinCap ? diffConfig.pillarDelta : 1;
     const bossDmg = withinCap ? diffConfig.bossDmg : 5;
@@ -762,7 +716,7 @@ export const GameProvider = ({ children, uid }) => {
     playSound("hit");
 
     giveReward(
-      withinCap ? diffConfig.xp : 0,
+      baseXp,
       earnedGold,
       { [targetPillar]: pillarDelta },
       {
@@ -772,17 +726,12 @@ export const GameProvider = ({ children, uid }) => {
       },
     );
 
+    // Удар по «боссу». Решение о победе — по текущему состоянию, вне обновителя.
+    const currentBoss = latestRef.current.boss;
+    const defeated = currentBoss && currentBoss.hp - bossDmg <= 0;
     setBoss((prev) => {
       if (!prev) return prev;
       if (prev.hp - bossDmg <= 0) {
-        setTimeout(
-          () =>
-            alert(
-              "Рубеж сопротивления пройден! Бонус дисциплины: +150 XP и +80 золота.",
-            ),
-          400,
-        );
-        giveReward(150, 80, { energy: 5 });
         return {
           ...prev,
           level: prev.level + 1,
@@ -793,9 +742,18 @@ export const GameProvider = ({ children, uid }) => {
       }
       return { ...prev, hp: prev.hp - bossDmg };
     });
+    if (defeated) {
+      giveReward(150, 80, { energy: 5 });
+      notify(
+        "Рубеж сопротивления пройден! Бонус дисциплины: +150 XP и +80 золота.",
+        "success",
+      );
+    }
   };
 
   const addHabit = (title, statOrPillar = "physical", difficulty = "focus") => {
+    const cleanTitle = cleanText(title, LIMITS.title);
+    if (!cleanTitle) return;
     const isPillar = ["physical", "mental", "energy"].includes(statOrPillar);
     const pillar = isPillar
       ? statOrPillar
@@ -811,15 +769,18 @@ export const GameProvider = ({ children, uid }) => {
           ? "end"
           : "str"
       : statOrPillar;
+    const validDifficulty = TASK_DIFFICULTIES.some((d) => d.id === difficulty)
+      ? difficulty
+      : TASK_DIFFICULTIES[1].id;
 
     setHabits((prev) => [
       ...prev,
       {
-        id: Date.now(),
-        title: title.trim(),
+        id: makeId(),
+        title: cleanTitle,
         stat,
         pillar,
-        difficulty,
+        difficulty: validDifficulty,
         createdAt: Date.now(),
         isCompleted: false,
         lastReward: null,
@@ -833,6 +794,9 @@ export const GameProvider = ({ children, uid }) => {
   // Мягкий штраф ресурса (Энергии) вместо токсичной потери уровней и золота
   const applyPenalty = (dmg, habitObj = null) => {
     playSound("error");
+    const current = latestRef.current.user;
+    const before = current?.pillars?.energy ?? current?.hp ?? 80;
+    const after = clamp(before - (Number(dmg) || 10), 5, 100);
     setUser((prev) => {
       const p = prev.pillars || {
         physical: 60,
@@ -846,17 +810,6 @@ export const GameProvider = ({ children, uid }) => {
         100,
       );
       const newMental = clamp(p.mental - (habitObj?.mentalDrain || 0), 10, 100);
-
-      if (newEnergy <= 20 && p.energy > 20) {
-        setTimeout(
-          () =>
-            alert(
-              "ВНИМАНИЕ: Энергия упала до критической отметки (<20%). Включен режим бережного восстановления — сделай запись в Летописи или отдохни, чтобы вернуть ресурс.",
-            ),
-          250,
-        );
-      }
-
       return {
         ...prev,
         hp: newEnergy,
@@ -867,14 +820,21 @@ export const GameProvider = ({ children, uid }) => {
         },
       };
     });
+    if (after <= 20 && before > 20) {
+      notify(
+        "Энергия упала ниже 20%. Включен режим бережного восстановления — сделай запись в Летописи или отдохни, чтобы вернуть ресурс.",
+        "warning",
+      );
+    }
   };
 
   // Чекин здорового восстановления (1 раз в сутки: полноценный сон / разминка)
   const claimDailyRecovery = () => {
-    const today = new Date().toLocaleDateString("ru-RU");
+    const today = dayKey();
     if (user?.lastRecoveryDate === today) return;
     playSound("coin");
     setUser((prev) => {
+      if (prev.lastRecoveryDate === today) return prev;
       const p = prev.pillars || { physical: 60, mental: 60, energy: 80 };
       const newEnergy = clamp(p.energy + 12);
       const newPhysical = clamp(p.physical + 4);
@@ -889,17 +849,25 @@ export const GameProvider = ({ children, uid }) => {
 
   // === МАГАЗИН (ВОССТАНАВЛИВАЕТ ЭНЕРГИЮ ПРИ ИСПОЛЬЗОВАНИИ НАГРАДЫ) ===
   const buyItem = (item) => {
-    const price = toMoney(item.price);
-    if ((user?.gold || 0) >= price) {
+    const price = toMoney(item?.price);
+    if (!item || price <= 0) return;
+    if ((latestRef.current.user?.gold || 0) >= price) {
       playSound("coin");
-      setUser((prev) => ({ ...prev, gold: toMoney(prev.gold - price) }));
-      setInventory((prev) => [...prev, { ...item, instanceId: Date.now() }]);
+      // Повторная проверка внутри обновителя: золото не уйдёт в минус.
+      setUser((prev) =>
+        (prev.gold || 0) < price
+          ? prev
+          : { ...prev, gold: toMoney(prev.gold - price) },
+      );
+      setInventory((prev) => [...prev, { ...item, instanceId: makeId() }]);
     } else {
       playSound("error");
+      notify("Не хватает золота на эту награду.", "warning");
     }
   };
 
   const consumeItem = (instanceId) => {
+    if (!inventory.some((item) => item.instanceId === instanceId)) return;
     playSound("coin");
     setInventory((prev) =>
       prev.filter((item) => item.instanceId !== instanceId),
@@ -913,14 +881,17 @@ export const GameProvider = ({ children, uid }) => {
   };
 
   const addShopItem = (title, desc, price, icon) => {
+    const cleanTitle = cleanText(title, LIMITS.title);
+    const cleanPrice = cleanMoney(price, LIMITS.price);
+    if (!cleanTitle || cleanPrice < 1) return;
     playSound("coin");
     setShopItems((prev) => [
       {
-        id: Date.now().toString(),
-        title: title.trim(),
-        desc: desc.trim(),
-        price: Math.max(1, toMoney(price)),
-        icon: icon || "🎁",
+        id: String(makeId()),
+        title: cleanTitle,
+        desc: cleanText(desc, LIMITS.desc),
+        price: cleanPrice,
+        icon: cleanIcon(icon, "🎁"),
       },
       ...prev,
     ]);
@@ -933,20 +904,24 @@ export const GameProvider = ({ children, uid }) => {
 
   // === ДОЛГОСРОЧНЫЕ ЦЕЛИ (С ПОДДЕРЖКОЙ ОСОЗНАННОЙ ПАУЗЫ) ===
   const addSkill = (title, desc, maxProgress, icon, pillar = "mental") => {
+    const cleanTitle = cleanText(title, LIMITS.title);
+    if (!cleanTitle) return;
     playSound("coin");
-    const validDays = Math.max(1, Math.round(Number(maxProgress) || 30));
+    const validDays = cleanInt(maxProgress, 1, LIMITS.days, 30);
     setSkills((prev) => [
       {
-        id: Date.now().toString(),
-        title: title.trim(),
-        desc: desc.trim(),
+        id: String(makeId()),
+        title: cleanTitle,
+        desc: cleanText(desc, LIMITS.desc),
         progress: 0,
         maxProgress: validDays,
         xpPerStep: 40,
         finalXp: validDays * 20,
         finalGold: validDays * 10,
-        icon: icon || "🎯",
-        pillar,
+        icon: cleanIcon(icon, "🎯"),
+        pillar: ["physical", "mental", "energy"].includes(pillar)
+          ? pillar
+          : "mental",
         isCompleted: false,
         lastStepDate: null,
         freezeCount: 0,
@@ -962,34 +937,42 @@ export const GameProvider = ({ children, uid }) => {
   };
 
   const progressSkill = (id) => {
-    const today = new Date().toLocaleDateString("ru-RU");
+    const today = dayKey();
+    const skill = latestRef.current.skills.find((s) => s.id === id);
+    // Один шаг в день и никаких шагов после завершения марафона.
+    if (!skill || skill.isCompleted || skill.lastStepDate === today) return;
+    const newProgress = Math.min(skill.maxProgress, skill.progress + 1);
+    const isNowCompleted = newProgress >= skill.maxProgress;
+    const targetPillar = skill.pillar || "mental";
+
     setSkills((prevSkills) =>
-      prevSkills.map((skill) => {
-        if (skill.id === id) {
-          if (skill.lastStepDate === today) return skill;
-          const newProgress = skill.progress + 1;
-          const isNowCompleted = newProgress >= skill.maxProgress;
-          const targetPillar = skill.pillar || "mental";
-          giveReward(skill.xpPerStep, 0, { [targetPillar]: 3 });
-          if (isNowCompleted)
-            giveReward(skill.finalXp, skill.finalGold, {
-              [targetPillar]: 10,
-              energy: 10,
-            });
-          return {
-            ...skill,
-            progress: newProgress,
-            isCompleted: isNowCompleted,
-            lastStepDate: today,
-          };
-        }
-        return skill;
-      }),
+      prevSkills.map((s) =>
+        s.id === id && s.lastStepDate !== today && !s.isCompleted
+          ? {
+              ...s,
+              progress: newProgress,
+              isCompleted: isNowCompleted,
+              lastStepDate: today,
+            }
+          : s,
+      ),
     );
+    // Сразу помечаем в «свежем» состоянии: двойной тап не даст вторую награду.
+    latestRef.current.skills = latestRef.current.skills.map((s) =>
+      s.id === id ? { ...s, lastStepDate: today } : s,
+    );
+    giveReward(skill.xpPerStep, 0, { [targetPillar]: 3 });
+    if (isNowCompleted) {
+      giveReward(skill.finalXp, skill.finalGold, {
+        [targetPillar]: 10,
+        energy: 10,
+      });
+      notify(`Цель «${skill.title}» достигнута! Награда начислена.`, "success");
+    }
   };
 
   const freezeSkillToday = (id, reason = "Восстановление") => {
-    const today = new Date().toLocaleDateString("ru-RU");
+    const today = dayKey();
     playSound("coin");
     setSkills((prevSkills) =>
       prevSkills.map((skill) => {
@@ -1001,7 +984,7 @@ export const GameProvider = ({ children, uid }) => {
           return {
             ...skill,
             lastFreezeDate: today,
-            lastFreezeReason: reason,
+            lastFreezeReason: cleanText(reason, LIMITS.note),
             freezeCount: (skill.freezeCount || 0) + 1,
           };
         }
@@ -1011,6 +994,9 @@ export const GameProvider = ({ children, uid }) => {
   };
 
   // === ФИНАНСЫ (ТОЧНАЯ МАТЕМАТИКА И СВЯЗЬ КАРТ С КОПИЛКАМИ) ===
+  const validAccount = (account) =>
+    ACCOUNTS.includes(account) ? account : FALLBACK_ACCOUNT;
+
   const addTransaction = (
     type,
     amount,
@@ -1018,106 +1004,148 @@ export const GameProvider = ({ children, uid }) => {
     note = "",
     account = "Каспи",
   ) => {
-    const cleanAmount = toMoney(amount);
-    if (cleanAmount <= 0) return;
+    const cleanAmount = cleanMoney(amount);
+    if (cleanAmount <= 0) return false;
+    if (!["income", "expense"].includes(type)) return false;
     playSound("coin");
     putEntry("transactions", {
-      id: Date.now() + Math.floor(Math.random() * 1000),
-      type, // 'income' | 'expense' | 'reserve'
+      id: makeId(),
+      type, // 'income' | 'expense' (копилки пишут 'reserve' / 'release')
       amount: cleanAmount,
-      category,
-      note: note.trim(),
-      account,
+      category: cleanText(category, LIMITS.title) || "Другое",
+      note: cleanText(note, LIMITS.note),
+      account: validAccount(account),
       date: new Date().toISOString(),
     });
+    return true;
   };
 
-  const deleteTransaction = (id) =>
+  // Удаление перевода в копилку возвращает деньги и из копилки, иначе сумма
+  // считалась бы дважды: и на счёте, и в фонде.
+  const deleteTransaction = (id) => {
+    const tx = transactions.find((t) => String(t.id) === String(id));
     removeEntry("transactions", id, transactions);
+    if (tx?.goalId && (tx.type === "reserve" || tx.type === "release")) {
+      const delta = tx.type === "reserve" ? -tx.amount : tx.amount;
+      setFinancialGoals((prev) =>
+        prev.map((g) =>
+          g.id === tx.goalId
+            ? { ...g, current: Math.max(0, toMoney(g.current + delta)) }
+            : g,
+        ),
+      );
+    }
+  };
 
   const addFinancialGoal = (title, target) => {
-    const cleanTarget = Math.max(1, toMoney(target));
+    const cleanTitle = cleanText(title, LIMITS.title);
+    const cleanTarget = cleanMoney(target);
+    if (!cleanTitle || cleanTarget <= 0) return false;
     playSound("coin");
     setFinancialGoals((prev) => [
       {
-        id: Date.now().toString(),
-        title: title.trim(),
-        target: cleanTarget,
+        id: String(makeId()),
+        title: cleanTitle,
+        target: Math.max(1, cleanTarget),
         current: 0,
       },
       ...prev,
     ]);
+    return true;
   };
 
   // При пополнении копилки деньги списываются с выбранного банковского счета (тип 'reserve')
   const updateFinancialGoal = (id, amountToAdd, fromAccount = "Каспи") => {
-    const cleanAdd = toMoney(amountToAdd);
-    if (cleanAdd <= 0) return;
+    const cleanAdd = cleanMoney(amountToAdd);
+    const goal = financialGoals.find((g) => g.id === id);
+    if (cleanAdd <= 0 || !goal) return false;
     playSound("coin");
 
-    let goalTitle = "Целевой фонд";
     setFinancialGoals((prev) =>
-      prev.map((g) => {
-        if (g.id === id) {
-          goalTitle = g.title;
-          return { ...g, current: toMoney(g.current + cleanAdd) };
-        }
-        return g;
-      }),
+      prev.map((g) =>
+        g.id === id ? { ...g, current: toMoney(g.current + cleanAdd) } : g,
+      ),
     );
 
     if (fromAccount && fromAccount !== "Без списания") {
-      const goal = financialGoals.find((g) => g.id === id);
       putEntry("transactions", {
-        id: Date.now() + Math.floor(Math.random() * 1000),
+        id: makeId(),
         type: "reserve",
         amount: cleanAdd,
         category: "Перевод в фонд",
-        note: `Фонд: ${goal?.title || goalTitle}`,
-        account: fromAccount,
+        note: cleanText(`Фонд: ${goal.title}`, LIMITS.note),
+        account: validAccount(fromAccount),
+        goalId: goal.id,
+        date: new Date().toISOString(),
+      });
+    }
+    return true;
+  };
+
+  // Удаление копилки: накопленное возвращается на выбранный счёт операцией 'release',
+  // а не исчезает из баланса.
+  const deleteFinancialGoal = (id, toAccount = "Каспи") => {
+    const goal = financialGoals.find((g) => g.id === id);
+    if (!goal) return;
+    playSound("error");
+    setFinancialGoals((prev) => prev.filter((g) => g.id !== id));
+    const saved = toMoney(goal.current);
+    if (saved > 0 && toAccount && toAccount !== "Без списания") {
+      putEntry("transactions", {
+        id: makeId(),
+        type: "release",
+        amount: saved,
+        category: "Возврат из фонда",
+        note: cleanText(`Фонд закрыт: ${goal.title}`, LIMITS.note),
+        account: validAccount(toAccount),
         date: new Date().toISOString(),
       });
     }
   };
 
-  const deleteFinancialGoal = (id) => {
-    playSound("error");
-    setFinancialGoals((prev) => prev.filter((g) => g.id !== id));
-  };
-
   // === ЛЕТОПИСЬ (ГЛУБОКАЯ РЕФЛЕКСИЯ + СВЯЗЬ С МЕНТАЛКОЙ И ЭНЕРГИЕЙ) ===
   const addJournalEntry = (text, mood, trigger = "Общее") => {
-    const cleanText = text.trim();
-    if (!cleanText) return;
+    const cleanBody = cleanText(text, LIMITS.journal);
+    if (!cleanBody) return false;
 
-    const today = new Date().toLocaleDateString("ru-RU");
+    const today = dayKey();
     const alreadyRewardedToday = journal.some(
-      (entry) =>
-        new Date(entry.date).toLocaleDateString("ru-RU") === today &&
-        entry.rewarded === true,
+      (entry) => dayKeyOfIso(entry.date) === today && entry.rewarded === true,
     );
 
     // Анти-чит: бонус дается только за осмысленную запись от 60 символов
-    const isMeaningful = cleanText.length >= 60;
+    const isMeaningful = cleanBody.length >= 60;
     const shouldReward = isMeaningful && !alreadyRewardedToday;
 
+    // Храним только нужные поля настроения, а не весь объект из справочника.
+    const cleanMood = mood
+      ? {
+          id: mood.id ?? null,
+          label: cleanText(mood.label, LIMITS.name) || null,
+          icon: mood.icon ?? null,
+          color: mood.color ?? null,
+          mentalDelta: Number(mood.mentalDelta) || 0,
+          energyDelta: Number(mood.energyDelta) || 0,
+        }
+      : null;
+
     putEntry("journal", {
-      id: Date.now(),
-      text: cleanText,
-      mood: mood ?? null,
-      trigger,
+      id: makeId(),
+      text: cleanBody,
+      mood: cleanMood,
+      trigger: cleanText(trigger, LIMITS.name) || "Общее",
       rewarded: shouldReward,
       date: new Date().toISOString(),
     });
 
     if (shouldReward) {
-      playSound("levelup");
       const mDelta = mood?.mentalDelta || 10;
       const eDelta = mood?.energyDelta || 8;
       giveReward(30, 10, { mental: mDelta, energy: eDelta });
     } else {
       playSound("hit");
     }
+    return true;
   };
 
   const deleteJournalEntry = (id) => removeEntry("journal", id, journal);
@@ -1189,9 +1217,11 @@ export const GameProvider = ({ children, uid }) => {
         addFinancialGoal,
         updateFinancialGoal,
         deleteFinancialGoal,
+        notify,
       }}
     >
       {children}
+      <Toaster toasts={toasts} onDismiss={dismissToast} theme={theme} />
     </GameContext.Provider>
   );
 };
@@ -1297,6 +1327,62 @@ function StatusScreen({ title, text, actionLabel, onAction, showSpinner }) {
           {actionLabel}
         </button>
       </div>
+    </div>
+  );
+}
+
+const TOAST_COLORS = {
+  info: "#3B82F6",
+  success: "#10B981",
+  warning: "#F59E0B",
+  error: "#FB7185",
+};
+
+function Toaster({ toasts, onDismiss, theme }) {
+  if (toasts.length === 0) return null;
+  const isLight = theme === "light";
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        position: "fixed",
+        top: "calc(12px + env(safe-area-inset-top, 0px))",
+        left: "50%",
+        transform: "translateX(-50%)",
+        width: "min(440px, calc(100vw - 24px))",
+        display: "flex",
+        flexDirection: "column",
+        gap: "8px",
+        zIndex: 10050,
+        pointerEvents: "none",
+      }}
+    >
+      {toasts.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          onClick={() => onDismiss(t.id)}
+          style={{
+            pointerEvents: "auto",
+            textAlign: "left",
+            background: isLight ? "#FFFFFF" : "#151921",
+            color: isLight ? "#1E293B" : "#F1F5F9",
+            border: `1px solid ${isLight ? "rgba(15,23,42,0.1)" : "rgba(255,255,255,0.1)"}`,
+            borderLeft: `4px solid ${TOAST_COLORS[t.tone] || TOAST_COLORS.info}`,
+            borderRadius: "14px",
+            padding: "12px 14px",
+            fontSize: "14px",
+            lineHeight: 1.45,
+            fontWeight: 600,
+            boxShadow: "0 10px 30px rgba(0,0,0,0.25)",
+            cursor: "pointer",
+            fontFamily: "inherit",
+          }}
+        >
+          {t.text}
+        </button>
+      ))}
     </div>
   );
 }

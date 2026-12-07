@@ -20,6 +20,11 @@
 | `src/pages/` | Экраны: Сегодня, Летопись, Казна, Цели, Профиль (+ Магазин, Таверна, Арена) |
 | `src/utils/sync.js` | Сохранение по полям: устройства не затирают друг другу данные |
 | `src/utils/entries.js` | Дневник и транзакции по месяцам |
+| `src/utils/progression.js` | Опыт, уровни, серия дней, награды и честный Undo |
+| `src/utils/finance.js` | Балансы счетов, копилки, итоги периода (в тиынах, без ошибок округления) |
+| `src/utils/validation.js` | Лимиты длины текста и сумм |
+| `src/utils/dates.js` | Ключ дня ДД.ММ.ГГГГ по местному времени |
+| `tests/rules/` | Тесты правил Firestore (на эмуляторе) |
 | `src/data/constants.js` | Столпы, сложности задач, достижения, магазин |
 | `firestore.rules` | Правила доступа к базе |
 | `scripts/make_icon.py` | Генератор пиксельной иконки: `python scripts/make_icon.py public` |
@@ -61,7 +66,8 @@ npm run dev:emu      # в другом; открыть http://localhost:5173
 ## Тесты и проверка
 
 ```bash
-npm test             # vitest
+npm test             # модульные тесты (vitest): прогресс, финансы, валидация, синхронизация
+npm run test:rules   # правила Firestore на эмуляторе (нужна Java 21+)
 npm run lint         # oxlint
 npm run build        # боевая сборка в dist/
 ```

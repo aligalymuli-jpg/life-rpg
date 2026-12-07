@@ -1,12 +1,36 @@
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useRef } from "react";
 import { GameContext } from "../context/GameContext";
 
-export default function Arena() {
-  const { giveReward, theme } = useContext(GameContext);
+const DURATION = { work: 25 * 60, rest: 5 * 60 };
+const STORAGE_KEY = "rpg_arena_timer";
 
-  const [timeLeft, setTimeLeft] = useState(25 * 60);
-  const [isActive, setIsActive] = useState(false);
-  const [mode, setMode] = useState("work"); // 'work' | 'rest'
+// Таймер считает от времени окончания, а не тиками setInterval: в фоне
+// и на заблокированном телефоне браузер замедляет таймеры, и отсчёт отставал.
+// Состояние хранится в localStorage, поэтому переход на другую вкладку его не сбрасывает.
+function loadTimer() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (saved && (saved.mode === "work" || saved.mode === "rest")) return saved;
+  } catch {
+    /* повреждённое значение — начинаем заново */
+  }
+  return { mode: "work", endAt: null, pausedLeft: DURATION.work };
+}
+
+export default function Arena() {
+  const { giveReward, notify, theme } = useContext(GameContext);
+
+  const [timer, setTimer] = useState(loadTimer);
+  const [now, setNow] = useState(() => Date.now());
+  const { mode, endAt, pausedLeft } = timer;
+  const isActive = endAt != null;
+  const timeLeft = isActive
+    ? Math.max(0, Math.ceil((endAt - now) / 1000))
+    : pausedLeft;
+
+  const rewardRef = useRef({ giveReward, notify });
+  rewardRef.current = { giveReward, notify };
+  const finishedRef = useRef(null);
 
   const isLight = theme === "light";
   const c = {
@@ -19,49 +43,66 @@ export default function Arena() {
   };
 
   useEffect(() => {
-    let interval = null;
-    if (isActive && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft((prev) => prev - 1);
-      }, 1000);
-    } else if (isActive && timeLeft === 0) {
-      setIsActive(false);
-      if (mode === "work") {
-        giveReward(50, 20);
-        alert(
-          "Сессия фокуса завершена! Награда: +50 XP и +20 золота. Время 5-минутного отдыха.",
-        );
-        setMode("rest");
-        setTimeLeft(5 * 60);
-      } else {
-        alert("Перерыв окончен. Готов к новому циклу фокуса!");
-        setMode("work");
-        setTimeLeft(25 * 60);
-      }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(timer));
+  }, [timer]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const interval = setInterval(tick, 500);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [isActive]);
+
+  // Сессия закончилась: награда начисляется ровно один раз.
+  useEffect(() => {
+    if (!isActive || timeLeft > 0) return;
+    if (finishedRef.current === endAt) return;
+    finishedRef.current = endAt;
+    const { giveReward: reward, notify: say } = rewardRef.current;
+    if (mode === "work") {
+      reward(50, 20);
+      say(
+        "Сессия фокуса завершена! Награда: +50 XP и +20 золота. Время 5-минутного отдыха.",
+        "success",
+      );
+      setTimer({ mode: "rest", endAt: null, pausedLeft: DURATION.rest });
+    } else {
+      say("Перерыв окончен. Готов к новому циклу фокуса!", "info");
+      setTimer({ mode: "work", endAt: null, pausedLeft: DURATION.work });
     }
-    return () => clearInterval(interval);
-  }, [isActive, timeLeft, mode, giveReward]);
+  }, [isActive, timeLeft, mode, endAt]);
 
-  const toggleTimer = () => setIsActive(!isActive);
-
-  const resetTimer = () => {
-    setIsActive(false);
-    setMode("work");
-    setTimeLeft(25 * 60);
+  const toggleTimer = () => {
+    const t = Date.now();
+    setNow(t);
+    setTimer((prev) =>
+      prev.endAt != null
+        ? {
+            ...prev,
+            endAt: null,
+            pausedLeft: Math.max(0, Math.ceil((prev.endAt - t) / 1000)),
+          }
+        : { ...prev, endAt: t + prev.pausedLeft * 1000 },
+    );
   };
 
-  const switchMode = (newMode) => {
-    setIsActive(false);
-    setMode(newMode);
-    setTimeLeft(newMode === "work" ? 25 * 60 : 5 * 60);
-  };
+  const resetTimer = () =>
+    setTimer({ mode: "work", endAt: null, pausedLeft: DURATION.work });
+
+  const switchMode = (newMode) =>
+    setTimer({ mode: newMode, endAt: null, pausedLeft: DURATION[newMode] });
 
   const minutes = Math.floor(timeLeft / 60)
     .toString()
     .padStart(2, "0");
   const seconds = (timeLeft % 60).toString().padStart(2, "0");
 
-  const totalSeconds = mode === "work" ? 25 * 60 : 5 * 60;
+  const totalSeconds = DURATION[mode];
   const progress = ((totalSeconds - timeLeft) / totalSeconds) * 100;
   const circumference = 2 * Math.PI * 96;
 

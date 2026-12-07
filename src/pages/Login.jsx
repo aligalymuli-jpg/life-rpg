@@ -120,7 +120,8 @@ export default function Login() {
 
     try {
       if (isRegistering) {
-        const displayNick = name.trim() || cleanEmail.split("@")[0];
+        // Имя видно друзьям в рейтинге: не больше 40 символов и без почты.
+        const displayNick = name.trim().slice(0, 40) || "Герой";
         localStorage.setItem("rpg_custom_name", displayNick);
 
         const cred = await createUserWithEmailAndPassword(
@@ -978,6 +979,8 @@ export default function Login() {
                   <input
                     type="text"
                     placeholder="Ваше имя (для профиля и рейтинга)"
+                    maxLength={40}
+                    autoComplete="nickname"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     required
@@ -996,6 +999,8 @@ export default function Login() {
 
                 <input
                   type="email"
+                  autoComplete="email"
+                  inputMode="email"
                   placeholder="Email (gmail, mail.ru, yandex, icloud...)"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -1014,6 +1019,7 @@ export default function Login() {
 
                 <input
                   type="password"
+                  autoComplete={isRegistering ? "new-password" : "current-password"}
                   placeholder="Пароль (от 6 символов)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

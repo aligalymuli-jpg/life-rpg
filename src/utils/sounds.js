@@ -1,61 +1,73 @@
 // src/utils/sounds.js
+// Один общий AudioContext на всё приложение: браузеры ограничивают их число
+// (Chrome — около 6), и новый контекст на каждый звук со временем ломал звук.
+
+let sharedCtx = null;
+
+function getContext() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedCtx || sharedCtx.state === "closed") sharedCtx = new Ctx();
+  // На iOS/Android контекст стартует «на паузе» до жеста пользователя.
+  if (sharedCtx.state === "suspended") sharedCtx.resume().catch(() => {});
+  return sharedCtx;
+}
 
 export const playSound = (type) => {
   try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext) return;
-    const ctx = new AudioContext();
+    const ctx = getContext();
+    if (!ctx) return;
     const osc = ctx.createOscillator();
     const gainNode = ctx.createGain();
-    
+    const t = ctx.currentTime;
+
     osc.connect(gainNode);
     gainNode.connect(ctx.destination);
+    // Отключаем узлы после окончания звука, чтобы они не копились в памяти.
+    osc.onended = () => {
+      osc.disconnect();
+      gainNode.disconnect();
+    };
 
-    if (type === 'coin') {
-      // Звук монетки (дзынь)
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(800, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.1);
-      gainNode.gain.setValueAtTime(0.1, ctx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.1);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.1);
-    } 
-    else if (type === 'hit') {
-      // Звук удара мечом по Боссу
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(150, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.1);
-      gainNode.gain.setValueAtTime(0.1, ctx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.15);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.15);
+    if (type === "coin") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(800, t);
+      osc.frequency.exponentialRampToValueAtTime(1200, t + 0.1);
+      gainNode.gain.setValueAtTime(0.1, t);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+      osc.start(t);
+      osc.stop(t + 0.1);
+    } else if (type === "hit") {
+      osc.type = "square";
+      osc.frequency.setValueAtTime(150, t);
+      osc.frequency.exponentialRampToValueAtTime(40, t + 0.1);
+      gainNode.gain.setValueAtTime(0.1, t);
+      gainNode.gain.exponentialRampToValueAtTime(0.01, t + 0.15);
+      osc.start(t);
+      osc.stop(t + 0.15);
+    } else if (type === "error") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(200, t);
+      osc.frequency.exponentialRampToValueAtTime(100, t + 0.2);
+      gainNode.gain.setValueAtTime(0.1, t);
+      gainNode.gain.linearRampToValueAtTime(0.01, t + 0.2);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    } else if (type === "levelup") {
+      osc.type = "square";
+      gainNode.gain.setValueAtTime(0.1, t);
+      osc.frequency.setValueAtTime(440, t);
+      osc.frequency.setValueAtTime(554, t + 0.1);
+      osc.frequency.setValueAtTime(659, t + 0.2);
+      osc.frequency.setValueAtTime(880, t + 0.3);
+      gainNode.gain.linearRampToValueAtTime(0, t + 0.6);
+      osc.start(t);
+      osc.stop(t + 0.6);
+    } else {
+      osc.disconnect();
+      gainNode.disconnect();
     }
-    else if (type === 'error') {
-      // Звук ошибки (штраф)
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(200, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.2);
-      gainNode.gain.setValueAtTime(0.1, ctx.currentTime);
-      gainNode.gain.linearRampToValueAtTime(0.01, ctx.currentTime + 0.2);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.2);
-    }
-    else if (type === 'levelup') {
-      // Эпичный звук Level Up (арпеджио)
-      osc.type = 'square';
-      gainNode.gain.setValueAtTime(0.1, ctx.currentTime);
-      
-      osc.frequency.setValueAtTime(440, ctx.currentTime); // A
-      osc.frequency.setValueAtTime(554, ctx.currentTime + 0.1); // C#
-      osc.frequency.setValueAtTime(659, ctx.currentTime + 0.2); // E
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.3); // A (октава выше)
-      
-      gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.6);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.6);
-    }
-  } catch (e) {
-    console.log('Аудио не поддерживается', e);
+  } catch {
+    // Звук — необязательная часть: молча пропускаем, если браузер не умеет.
   }
 };

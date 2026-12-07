@@ -1,5 +1,7 @@
 import { useContext, useState } from "react";
 import { GameContext } from "../context/GameContext";
+import { dayKey } from "../utils/dates";
+import { LIMITS } from "../utils/validation";
 import { PILLARS } from "../data/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
@@ -30,8 +32,7 @@ export default function Skills() {
   const [newIcon, setNewIcon] = useState("🌱");
   const [newPillar, setNewPillar] = useState("mental");
 
-  const todayRu = new Date().toLocaleDateString("ru-RU");
-  const todayDefault = new Date().toLocaleDateString();
+  const todayRu = dayKey();
 
   const isLight = theme === "light";
   const c = {
@@ -54,7 +55,8 @@ export default function Skills() {
 
   const handleCreate = (e) => {
     e.preventDefault();
-    if (!newTitle.trim() || newDays < 1) return;
+    const days = Number(newDays);
+    if (!newTitle.trim() || !Number.isFinite(days) || days < 1) return;
     addSkill(newTitle, newDesc, newDays, newIcon, newPillar);
     setNewTitle("");
     setNewDesc("");
@@ -220,6 +222,7 @@ export default function Skills() {
               <input
                 type="text"
                 placeholder="Название цели (например: 45 дней тренировок)"
+                maxLength={LIMITS.title}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 required
@@ -238,6 +241,7 @@ export default function Skills() {
 
             <textarea
               placeholder="Короткое описание ежедневного шага..."
+              maxLength={LIMITS.desc}
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
               rows={2}
@@ -364,12 +368,8 @@ export default function Skills() {
             (marathon.progress / Math.max(1, marathon.maxProgress)) * 100,
             100,
           );
-          const isAlreadyDoneToday =
-            marathon.lastStepDate === todayRu ||
-            marathon.lastStepDate === todayDefault;
-          const isFrozenToday =
-            marathon.lastFreezeDate === todayRu ||
-            marathon.lastFreezeDate === todayDefault;
+          const isAlreadyDoneToday = marathon.lastStepDate === todayRu;
+          const isFrozenToday = marathon.lastFreezeDate === todayRu;
           const pillarInfo =
             PILLARS.find((p) => p.id === (marathon.pillar || "mental")) ||
             PILLARS[1];
