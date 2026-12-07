@@ -1,0 +1,268 @@
+import { useState, useEffect, useContext } from "react";
+import { GameContext } from "../context/GameContext";
+
+export default function Arena() {
+  const { giveReward, theme } = useContext(GameContext);
+
+  const [timeLeft, setTimeLeft] = useState(25 * 60);
+  const [isActive, setIsActive] = useState(false);
+  const [mode, setMode] = useState("work"); // 'work' | 'rest'
+
+  const isLight = theme === "light";
+  const c = {
+    card: isLight ? "#FFFFFF" : "#14171D",
+    elevated: isLight ? "#F8FAFC" : "#1A1E26",
+    text: isLight ? "#0F172A" : "#F1F5F9",
+    muted: isLight ? "#64748B" : "#8B95A5",
+    border: isLight ? "#E2E8F0" : "#222631",
+    accent: mode === "work" ? "#F59E0B" : "#10B981",
+  };
+
+  useEffect(() => {
+    let interval = null;
+    if (isActive && timeLeft > 0) {
+      interval = setInterval(() => {
+        setTimeLeft((prev) => prev - 1);
+      }, 1000);
+    } else if (isActive && timeLeft === 0) {
+      setIsActive(false);
+      if (mode === "work") {
+        giveReward(50, 20);
+        alert(
+          "Сессия фокуса завершена! Награда: +50 XP и +20 золота. Время 5-минутного отдыха.",
+        );
+        setMode("rest");
+        setTimeLeft(5 * 60);
+      } else {
+        alert("Перерыв окончен. Готов к новому циклу фокуса!");
+        setMode("work");
+        setTimeLeft(25 * 60);
+      }
+    }
+    return () => clearInterval(interval);
+  }, [isActive, timeLeft, mode, giveReward]);
+
+  const toggleTimer = () => setIsActive(!isActive);
+
+  const resetTimer = () => {
+    setIsActive(false);
+    setMode("work");
+    setTimeLeft(25 * 60);
+  };
+
+  const switchMode = (newMode) => {
+    setIsActive(false);
+    setMode(newMode);
+    setTimeLeft(newMode === "work" ? 25 * 60 : 5 * 60);
+  };
+
+  const minutes = Math.floor(timeLeft / 60)
+    .toString()
+    .padStart(2, "0");
+  const seconds = (timeLeft % 60).toString().padStart(2, "0");
+
+  const totalSeconds = mode === "work" ? 25 * 60 : 5 * 60;
+  const progress = ((totalSeconds - timeLeft) / totalSeconds) * 100;
+  const circumference = 2 * Math.PI * 96;
+
+  return (
+    <div style={{ padding: "16px", maxWidth: "640px", margin: "0 auto" }}>
+      <div
+        style={{
+          background: c.card,
+          padding: "24px 20px",
+          borderRadius: "12px",
+          border: `1px solid ${c.border}`,
+          textAlign: "center",
+        }}
+      >
+        <div
+          style={{
+            fontSize: "11px",
+            color: c.muted,
+            fontWeight: "700",
+            textTransform: "uppercase",
+            letterSpacing: "0.08em",
+            marginBottom: "4px",
+          }}
+        >
+          Таймер глубокой концентрации
+        </div>
+        <h3
+          style={{
+            margin: "0 0 16px 0",
+            fontSize: "18px",
+            color: c.text,
+            fontWeight: "800",
+          }}
+        >
+          Тренировочная Арена
+        </h3>
+
+        {/* Переключатель режима: Фокус 25м / Отдых 5м */}
+        <div
+          style={{
+            display: "inline-flex",
+            background: c.elevated,
+            padding: "4px",
+            borderRadius: "8px",
+            border: `1px solid ${c.border}`,
+            marginBottom: "24px",
+            gap: "4px",
+          }}
+        >
+          <button
+            onClick={() => switchMode("work")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "6px",
+              border: "none",
+              fontSize: "12px",
+              fontWeight: "700",
+              cursor: "pointer",
+              background: mode === "work" ? c.card : "transparent",
+              color: mode === "work" ? "#F59E0B" : c.muted,
+            }}
+          >
+            Фокус (25 мин)
+          </button>
+          <button
+            onClick={() => switchMode("rest")}
+            style={{
+              padding: "6px 14px",
+              borderRadius: "6px",
+              border: "none",
+              fontSize: "12px",
+              fontWeight: "700",
+              cursor: "pointer",
+              background: mode === "rest" ? c.card : "transparent",
+              color: mode === "rest" ? "#10B981" : c.muted,
+            }}
+          >
+            Перерыв (5 мин)
+          </button>
+        </div>
+
+        {/* Кольцо таймера */}
+        <div
+          style={{
+            position: "relative",
+            width: "220px",
+            height: "220px",
+            margin: "0 auto 24px auto",
+          }}
+        >
+          <svg
+            width="220"
+            height="220"
+            viewBox="0 0 220 220"
+            style={{ transform: "rotate(-90deg)" }}
+          >
+            <circle
+              cx="110"
+              cy="110"
+              r="96"
+              fill="none"
+              stroke={c.border}
+              strokeWidth="10"
+            />
+            <circle
+              cx="110"
+              cy="110"
+              r="96"
+              fill="none"
+              stroke={c.accent}
+              strokeWidth="10"
+              strokeDasharray={circumference}
+              strokeDashoffset={
+                circumference - (circumference * progress) / 100
+              }
+              style={{ transition: "stroke-dashoffset 0.8s linear" }}
+              strokeLinecap="round"
+            />
+          </svg>
+          <div
+            style={{
+              position: "absolute",
+              top: "50%",
+              left: "50%",
+              transform: "translate(-50%, -50%)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "44px",
+                fontWeight: "800",
+                color: c.text,
+                fontFamily: "var(--font-mono)",
+                letterSpacing: "-0.03em",
+              }}
+            >
+              {minutes}:{seconds}
+            </div>
+            <div
+              style={{
+                fontSize: "11px",
+                color: c.muted,
+                fontWeight: "700",
+                textTransform: "uppercase",
+                marginTop: "4px",
+              }}
+            >
+              {mode === "work" ? "+50 XP • +20 золота" : "Восстановление"}
+            </div>
+          </div>
+        </div>
+
+        {/* Кнопки управления */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: "10px",
+            maxWidth: "320px",
+            margin: "0 auto",
+          }}
+        >
+          <button
+            onClick={toggleTimer}
+            style={{
+              flex: 2,
+              padding: "12px 20px",
+              fontSize: "14px",
+              fontWeight: "800",
+              borderRadius: "8px",
+              cursor: "pointer",
+              transition: "0.15s",
+              background: isActive ? c.elevated : c.accent,
+              color: isActive ? c.text : "#0D0F12",
+              border: isActive ? `1px solid ${c.border}` : "none",
+            }}
+          >
+            {isActive ? "Пауза" : "Запустить таймер"}
+          </button>
+
+          <button
+            onClick={resetTimer}
+            style={{
+              flex: 1,
+              padding: "12px 16px",
+              fontSize: "13px",
+              fontWeight: "700",
+              borderRadius: "8px",
+              border: `1px solid ${c.border}`,
+              background: c.elevated,
+              color: c.muted,
+              cursor: "pointer",
+            }}
+          >
+            Сброс
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

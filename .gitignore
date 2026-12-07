@@ -24,3 +24,13 @@ dist-ssr
 *.sw?
 .env
 .env.local
+.env.*
+!.env.example
+
+# Firebase CLI cache
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+
+# Agent skills (reinstalled from skills-lock.json)
+.agents/

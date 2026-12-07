@@ -1,0 +1,943 @@
+import { useState, useContext } from "react";
+import { GameContext, DAILY_REWARD_CAP } from "../context/GameContext";
+import { BAD_HABITS, PILLARS, TASK_DIFFICULTIES } from "../data/constants";
+import { motion, AnimatePresence } from "framer-motion";
+import TutorialBanner from "../ui/TutorialBanner";
+import { Icon } from "../ui/Icons";
+
+export default function NewTasks() {
+  const {
+    user,
+    habits,
+    addHabit,
+    completeHabit,
+    deleteHabit,
+    applyPenalty,
+    theme,
+    boss,
+  } = useContext(GameContext);
+
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskPillar, setNewTaskPillar] = useState("physical");
+  const [newTaskDiff, setNewTaskDiff] = useState("focus");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [showDrainSection, setShowDrainSection] = useState(false);
+
+  const isLight = theme === "light";
+  const c = {
+    bg: isLight ? "#F6F8FB" : "#0E1116",
+    card: isLight ? "#FFFFFF" : "#151921",
+    softBg: isLight ? "#F1F5F9" : "#1E2430",
+    text: isLight ? "#0F172A" : "#F1F5F9",
+    muted: isLight ? "#64748B" : "#8B95A5",
+    border: isLight ? "rgba(15, 23, 42, 0.07)" : "rgba(255, 255, 255, 0.07)",
+    success: "#10B981",
+    amber: "#F59E0B",
+    coral: "#FB7185",
+  };
+
+  const activeTasks = habits.filter((h) => !h.isCompleted);
+  const completedTasks = habits.filter((h) => h.isCompleted);
+  const totalTasks = habits.length;
+  const progressPercent =
+    totalTasks === 0
+      ? 0
+      : Math.round((completedTasks.length / totalTasks) * 100);
+  const rewardedToday = user?.dailyRewardedCount || 0;
+
+  // Определение столпа для новых и старых задач
+  const resolvePillar = (task) => {
+    const pillarId =
+      task.pillar ||
+      (task.stat === "int"
+        ? "mental"
+        : task.stat === "end"
+        ? "energy"
+        : "physical");
+    return PILLARS.find((p) => p.id === pillarId) || PILLARS[0];
+  };
+
+  const resolveDiff = (task) => {
+    return (
+      TASK_DIFFICULTIES.find((d) => d.id === task.difficulty) ||
+      TASK_DIFFICULTIES[1]
+    );
+  };
+
+  const handleAddTask = (e) => {
+    e.preventDefault();
+    if (newTaskTitle.trim() === "") return;
+    addHabit(newTaskTitle, newTaskPillar, newTaskDiff);
+    setNewTaskTitle("");
+    setShowAddForm(false);
+  };
+
+  return (
+    <div
+      style={{
+        padding: "4px 16px 120px 16px",
+        maxWidth: "580px",
+        margin: "0 auto",
+        position: "relative",
+      }}
+    >
+      <TutorialBanner
+        pageId="tasks"
+        title="План на день и честный прогресс"
+        text="Награды начисляются за первые 6 ключевых задач в сутки. Если отметил задачу случайно — нажми на галочку выполненной задачи еще раз для отмены (Undo)."
+      />
+
+      {/* 1. ВЕРХНИЙ БЛОК: ДНЕВНАЯ НОРМА + ИНДЕКС СОПРОТИВЛЕНИЯ (БОСС) */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: boss ? "1fr 1fr" : "1fr",
+          gap: "12px",
+          marginBottom: "22px",
+        }}
+      >
+        <div
+          style={{
+            background: c.card,
+            borderRadius: "20px",
+            padding: "18px",
+            border: `1px solid ${c.border}`,
+            boxShadow: isLight ? "0 8px 24px rgba(15, 23, 42, 0.025)" : "none",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              marginBottom: "12px",
+            }}
+          >
+            <div>
+              <div
+                style={{
+                  color: c.muted,
+                  fontSize: "11px",
+                  fontWeight: "600",
+                }}
+              >
+                Выполнение плана
+              </div>
+              <div
+                style={{
+                  color: c.text,
+                  fontWeight: "800",
+                  fontSize: "20px",
+                  marginTop: "2px",
+                }}
+              >
+                {completedTasks.length}{" "}
+                <span style={{ color: c.muted, fontSize: "14px" }}>
+                  из {totalTasks}
+                </span>
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div
+                style={{
+                  color: progressPercent === 100 ? c.success : c.text,
+                  fontWeight: "800",
+                  fontSize: "16px",
+                }}
+              >
+                {progressPercent}%
+              </div>
+              <div
+                style={{
+                  fontSize: "11px",
+                  color: rewardedToday >= DAILY_REWARD_CAP ? c.amber : c.muted,
+                  fontWeight: "600",
+                }}
+              >
+                Лимит XP: {rewardedToday}/{DAILY_REWARD_CAP}
+              </div>
+            </div>
+          </div>
+
+          <div
+            style={{
+              width: "100%",
+              height: "6px",
+              background: c.softBg,
+              borderRadius: "999px",
+              overflow: "hidden",
+            }}
+          >
+            <motion.div
+              initial={{ width: 0 }}
+              animate={{ width: `${progressPercent}%` }}
+              transition={{ duration: 0.4, ease: "easeOut" }}
+              style={{
+                height: "100%",
+                background: c.success,
+                borderRadius: "999px",
+              }}
+            />
+          </div>
+        </div>
+
+        {boss && (
+          <div
+            style={{
+              background: c.card,
+              borderRadius: "20px",
+              padding: "18px",
+              border: `1px solid ${c.border}`,
+              boxShadow: isLight ? "0 8px 24px rgba(15, 23, 42, 0.025)" : "none",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "flex-start",
+                marginBottom: "12px",
+              }}
+            >
+              <div>
+                <div
+                  style={{
+                    color: c.amber,
+                    fontSize: "11px",
+                    fontWeight: "600",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "4px",
+                  }}
+                >
+                  <Icon name="sword" size={13} color={c.amber} /> Рубеж Ур.
+                  {boss.level}
+                </div>
+                <div
+                  style={{
+                    color: c.text,
+                    fontWeight: "700",
+                    fontSize: "14px",
+                    marginTop: "3px",
+                    whiteSpace: "nowrap",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    maxWidth: "135px",
+                  }}
+                >
+                  {boss.name}
+                </div>
+              </div>
+              <div
+                style={{
+                  fontSize: "12px",
+                  fontWeight: "700",
+                  color: c.amber,
+                }}
+              >
+                {boss.hp} ед.
+              </div>
+            </div>
+
+            <div
+              style={{
+                width: "100%",
+                height: "6px",
+                background: c.softBg,
+                borderRadius: "999px",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  height: "100%",
+                  width: `${Math.min(100, (boss.hp / boss.maxHp) * 100)}%`,
+                  background: c.amber,
+                  borderRadius: "999px",
+                  transition: "width 0.3s",
+                }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2. ЗАГОЛОВОК АКТИВНЫХ ЗАДАЧ + КНОПКА СОЗДАНИЯ */}
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          marginBottom: "12px",
+          padding: "0 4px",
+        }}
+      >
+        <span
+          style={{
+            color: c.text,
+            fontSize: "15px",
+            fontWeight: "700",
+          }}
+        >
+          Активные задачи ({activeTasks.length})
+        </span>
+        <button
+          onClick={() => setShowAddForm(true)}
+          style={{
+            background: c.success,
+            color: "#0E1116",
+            border: "none",
+            borderRadius: "14px",
+            padding: "9px 16px",
+            fontSize: "13px",
+            fontWeight: "700",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+          }}
+        >
+          <Icon name="plus" size={15} color="#0E1116" /> Добавить задачу
+        </button>
+      </div>
+
+      {/* 3. СПИСОК АКТИВНЫХ ЗАДАЧ (ВОЗДУШНЫЕ КАРТОЧКИ) */}
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "10px",
+          marginBottom: "28px",
+        }}
+      >
+        <AnimatePresence>
+          {activeTasks.length === 0 && totalTasks > 0 && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              style={{
+                textAlign: "center",
+                padding: "26px 20px",
+                background: c.card,
+                borderRadius: "20px",
+                border: "1px solid rgba(16, 185, 129, 0.3)",
+                color: c.success,
+                fontSize: "14px",
+                fontWeight: "600",
+              }}
+            >
+              ✨ Все задачи на сегодня закрыты. Отличная работа!
+            </motion.div>
+          )}
+          {activeTasks.length === 0 && totalTasks === 0 && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              style={{
+                textAlign: "center",
+                color: c.muted,
+                padding: "36px 20px",
+                background: c.card,
+                borderRadius: "20px",
+                border: `1px dashed ${c.border}`,
+                fontSize: "13px",
+                lineHeight: "1.5",
+              }}
+            >
+              План на сегодня чист. Добавь до 6 приоритетных шагов, чтобы
+              двигаться вперед в комфортном темпе.
+            </motion.div>
+          )}
+
+          {activeTasks.map((task) => {
+            const pillarData = resolvePillar(task);
+            const diffData = resolveDiff(task);
+            return (
+              <motion.div
+                key={task.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96 }}
+                transition={{ duration: 0.18 }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  background: c.card,
+                  padding: "16px 18px",
+                  borderRadius: "18px",
+                  border: `1px solid ${c.border}`,
+                  boxShadow: isLight
+                    ? "0 4px 16px rgba(15, 23, 42, 0.025)"
+                    : "none",
+                  gap: "14px",
+                }}
+              >
+                <button
+                  onClick={() => completeHabit(task.id)}
+                  title="Отметить выполненным"
+                  style={{
+                    width: "26px",
+                    height: "26px",
+                    borderRadius: "9px",
+                    border: `2px solid ${pillarData.color}`,
+                    background: "transparent",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    padding: 0,
+                    transition: "all 0.2s ease",
+                  }}
+                />
+
+                <div
+                  onClick={() => completeHabit(task.id)}
+                  style={{ flex: 1, minWidth: 0, cursor: "pointer" }}
+                >
+                  <div
+                    style={{
+                      color: c.text,
+                      fontSize: "15px",
+                      fontWeight: "600",
+                      lineHeight: "1.35",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    {task.title}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      fontSize: "11px",
+                      color: c.muted,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <span
+                      style={{ color: pillarData.color, fontWeight: "700" }}
+                    >
+                      {pillarData.label}
+                    </span>
+                    <span>•</span>
+                    <span>
+                      {diffData.label} (+{diffData.xp} XP, +{diffData.gold}{" "}
+                      зол.)
+                    </span>
+                  </div>
+                </div>
+
+                <span
+                  style={{
+                    background: pillarData.bg,
+                    color: pillarData.color,
+                    fontSize: "11px",
+                    fontWeight: "700",
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    flexShrink: 0,
+                  }}
+                >
+                  {pillarData.code} +{diffData.pillarDelta}%
+                </span>
+
+                <button
+                  onClick={() => deleteHabit(task.id)}
+                  title="Удалить задачу"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    padding: "6px",
+                    cursor: "pointer",
+                    color: c.muted,
+                    opacity: 0.5,
+                    display: "flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <Icon name="trash" size={15} color={c.muted} />
+                </button>
+              </motion.div>
+            );
+          })}
+        </AnimatePresence>
+      </div>
+
+      {/* 4. ВЫПОЛНЕННЫЕ ЗАДАЧИ С КНОПКОЙ ОТМЕНЫ (UNDO) */}
+      {completedTasks.length > 0 && (
+        <div style={{ marginBottom: "28px" }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: "10px",
+              padding: "0 4px",
+            }}
+          >
+            <span
+              style={{
+                color: c.muted,
+                fontSize: "13px",
+                fontWeight: "600",
+              }}
+            >
+              Выполнено сегодня ({completedTasks.length})
+            </span>
+            <span style={{ color: c.muted, fontSize: "11px" }}>
+              Нажми на галочку, чтобы отменить (Undo)
+            </span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {completedTasks.map((task) => {
+              const pillarData = resolvePillar(task);
+              return (
+                <div
+                  key={task.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    background: c.card,
+                    padding: "14px 16px",
+                    borderRadius: "16px",
+                    border: `1px solid ${c.border}`,
+                    opacity: 0.68,
+                    gap: "12px",
+                  }}
+                >
+                  <button
+                    onClick={() => completeHabit(task.id)}
+                    title="Отменить выполнение и вернуть очки"
+                    style={{
+                      width: "24px",
+                      height: "24px",
+                      borderRadius: "8px",
+                      background: "rgba(16, 185, 129, 0.2)",
+                      border: `1px solid ${c.success}`,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    <Icon name="check" size={14} color={c.success} />
+                  </button>
+                  <div
+                    style={{
+                      flex: 1,
+                      color: c.muted,
+                      fontSize: "14px",
+                      textDecoration: "line-through",
+                    }}
+                  >
+                    {task.title}
+                  </div>
+                  <button
+                    onClick={() => completeHabit(task.id)}
+                    style={{
+                      background: c.softBg,
+                      border: "none",
+                      color: c.muted,
+                      fontSize: "11px",
+                      fontWeight: "700",
+                      padding: "5px 10px",
+                      borderRadius: "999px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Вернуть
+                  </button>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: "700",
+                      color: pillarData.color,
+                    }}
+                  >
+                    {pillarData.code}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* 5. ОТТОК ЭНЕРГИИ (МЯГКИЙ РАСКРЫВАЮЩИЙСЯ БЛОК БЕЗ ВИЗУАЛЬНОГО ДАВЛЕНИЯ) */}
+      <div
+        style={{
+          background: c.card,
+          borderRadius: "20px",
+          padding: "16px 18px",
+          border: `1px solid ${c.border}`,
+        }}
+      >
+        <div
+          onClick={() => setShowDrainSection(!showDrainSection)}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            cursor: "pointer",
+          }}
+        >
+          <div>
+            <div
+              style={{
+                color: c.text,
+                fontSize: "13px",
+                fontWeight: "700",
+              }}
+            >
+              Факторы оттока ресурса (Честная фиксация)
+            </div>
+            <div style={{ fontSize: "12px", color: c.muted, marginTop: "2px" }}>
+              Текущая энергия:{" "}
+              <strong
+                style={{
+                  color:
+                    (user?.pillars?.energy ?? 80) < 30 ? c.coral : c.amber,
+                }}
+              >
+                {user?.pillars?.energy ?? user?.hp ?? 80}%
+              </strong>
+            </div>
+          </div>
+          <span
+            style={{
+              fontSize: "12px",
+              color: c.muted,
+              fontWeight: "600",
+              background: c.softBg,
+              padding: "6px 12px",
+              borderRadius: "999px",
+            }}
+          >
+            {showDrainSection ? "Скрыть ▲" : "Отметить ▼"}
+          </span>
+        </div>
+
+        <AnimatePresence>
+          {showDrainSection && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              style={{ overflow: "hidden" }}
+            >
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "8px",
+                  marginTop: "14px",
+                }}
+              >
+                {BAD_HABITS.map((bad) => (
+                  <button
+                    key={bad.id}
+                    onClick={() => applyPenalty(bad.damage, bad)}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      background: c.softBg,
+                      border: "none",
+                      borderRadius: "14px",
+                      padding: "12px",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      color: c.text,
+                      gap: "8px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        minWidth: 0,
+                      }}
+                    >
+                      <span style={{ fontSize: "16px", flexShrink: 0 }}>
+                        {bad.icon}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: "12px",
+                          fontWeight: "600",
+                          color: c.text,
+                          lineHeight: "1.25",
+                        }}
+                      >
+                        {bad.title}
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        color: c.coral,
+                        fontWeight: "700",
+                        background: "rgba(251, 113, 133, 0.14)",
+                        padding: "3px 8px",
+                        borderRadius: "999px",
+                        flexShrink: 0,
+                      }}
+                    >
+                      -{bad.damage}% NRG
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* 6. МОДАЛЬНОЕ ОКНО СОЗДАНИЯ ЗАДАЧИ (СТОЛП + ВЕС СЛОЖНОСТИ) */}
+      <AnimatePresence>
+        {showAddForm && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShowAddForm(false)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(10, 12, 16, 0.75)",
+              backdropFilter: "blur(6px)",
+              WebkitBackdropFilter: "blur(6px)",
+              zIndex: 1000,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "16px",
+            }}
+          >
+            <motion.form
+              initial={{ scale: 0.95, y: 10, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.95, y: 10, opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              onSubmit={handleAddTask}
+              style={{
+                background: c.card,
+                width: "100%",
+                maxWidth: "460px",
+                padding: "24px 20px",
+                borderRadius: "24px",
+                border: `1px solid ${c.border}`,
+              }}
+            >
+              <h4
+                style={{
+                  margin: "0 0 16px 0",
+                  color: c.text,
+                  fontSize: "18px",
+                  fontWeight: "800",
+                }}
+              >
+                Новый шаг на сегодня
+              </h4>
+
+              <input
+                autoFocus
+                type="text"
+                placeholder="Что конкретно нужно сделать?"
+                value={newTaskTitle}
+                onChange={(e) => setNewTaskTitle(e.target.value)}
+                required
+                style={{
+                  width: "100%",
+                  background: c.softBg,
+                  border: `1px solid ${c.border}`,
+                  color: c.text,
+                  fontSize: "15px",
+                  padding: "14px 16px",
+                  borderRadius: "14px",
+                  outline: "none",
+                  marginBottom: "18px",
+                }}
+              />
+
+              {/* Выбор Столпа */}
+              <div style={{ marginBottom: "16px" }}>
+                <div
+                  style={{
+                    color: c.muted,
+                    fontSize: "12px",
+                    marginBottom: "8px",
+                    fontWeight: "600",
+                  }}
+                >
+                  1. Сфера влияния (Столп)
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    gap: "8px",
+                  }}
+                >
+                  {PILLARS.map((p) => {
+                    const selected = newTaskPillar === p.id;
+                    return (
+                      <button
+                        type="button"
+                        key={p.id}
+                        onClick={() => setNewTaskPillar(p.id)}
+                        style={{
+                          padding: "12px 6px",
+                          textAlign: "center",
+                          borderRadius: "14px",
+                          cursor: "pointer",
+                          border: `1px solid ${
+                            selected ? p.color : "transparent"
+                          }`,
+                          background: selected ? p.bg : c.softBg,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: "800",
+                            color: p.color,
+                            marginBottom: "2px",
+                          }}
+                        >
+                          {p.code}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "11px",
+                            color: selected ? c.text : c.muted,
+                            fontWeight: "600",
+                          }}
+                        >
+                          {p.label.split(" ")[0]}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Выбор веса сложности */}
+              <div style={{ marginBottom: "22px" }}>
+                <div
+                  style={{
+                    color: c.muted,
+                    fontSize: "12px",
+                    marginBottom: "8px",
+                    fontWeight: "600",
+                  }}
+                >
+                  2. Вес и энергозатратность задачи
+                </div>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    gap: "8px",
+                  }}
+                >
+                  {TASK_DIFFICULTIES.map((d) => {
+                    const selected = newTaskDiff === d.id;
+                    return (
+                      <button
+                        type="button"
+                        key={d.id}
+                        onClick={() => setNewTaskDiff(d.id)}
+                        style={{
+                          padding: "12px 6px",
+                          textAlign: "center",
+                          borderRadius: "14px",
+                          cursor: "pointer",
+                          border: `1px solid ${
+                            selected ? c.success : "transparent"
+                          }`,
+                          background: selected
+                            ? "rgba(16, 185, 129, 0.14)"
+                            : c.softBg,
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: "700",
+                            color: selected ? c.text : c.muted,
+                            marginBottom: "2px",
+                          }}
+                        >
+                          {d.label}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: "10px",
+                            color: c.success,
+                            fontWeight: "700",
+                          }}
+                        >
+                          +{d.xp} XP • +{d.gold} зол.
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", gap: "10px" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(false)}
+                  style={{
+                    flex: 1,
+                    background: c.softBg,
+                    color: c.muted,
+                    border: "none",
+                    borderRadius: "14px",
+                    padding: "14px",
+                    fontWeight: "600",
+                    fontSize: "14px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Отмена
+                </button>
+                <button
+                  type="submit"
+                  style={{
+                    flex: 2,
+                    background: c.success,
+                    color: "#0E1116",
+                    border: "none",
+                    borderRadius: "14px",
+                    padding: "14px",
+                    fontWeight: "700",
+                    fontSize: "14px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Зафиксировать в план
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

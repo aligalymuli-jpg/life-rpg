@@ -1,15 +1,17 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider } from "firebase/auth";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  browserPopupRedirectResolver,
+} from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getMessaging } from "firebase/messaging";
 
+// Строгая конфигурация с родным доменом firebaseapp.com (исключает ошибку 400 redirect_uri_mismatch)
 const firebaseConfig = {
   apiKey:
     import.meta.env.VITE_FIREBASE_API_KEY ||
     "AIzaSyBsBT8SJcWgcLlxIogZknYeAPMfZzJh2pw",
-  authDomain:
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
-    "myherotracker-7afee.firebaseapp.com",
+  authDomain: "myherotracker-7afee.firebaseapp.com",
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "myherotracker-7afee",
   storageBucket:
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
@@ -24,7 +26,11 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
+// Стандартный getAuth(app) автоматически включает IndexedDB/LocalStorage И browserPopupRedirectResolver!
 export const auth = getAuth(app);
+export const popupResolver = browserPopupRedirectResolver;
+
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
+
 export const db = getFirestore(app);
-export const messaging = getMessaging(app);

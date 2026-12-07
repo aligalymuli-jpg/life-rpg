@@ -1,7 +1,8 @@
-import { useState, useContext } from "react";
-import { GameContext } from "../context/GameContext";
+import { useState, useContext, useMemo } from "react";
+import { GameContext, toMoney } from "../context/GameContext";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
+import { Icon } from "../ui/Icons";
 import {
   PieChart,
   Pie,
@@ -14,29 +15,37 @@ import {
 } from "recharts";
 
 const CATEGORIES = {
-  income: ["Зарплата", "Бизнес", "Подарки", "Кэшбэк", "Другое"],
   expense: [
-    "Продукты",
-    "Кафе и развлечения",
-    "Транспорт",
-    "Жилье",
-    "Одежда",
-    "Подписки",
-    "Здоровье",
-    "Другое",
+    { id: "Продукты", icon: "🛒" },
+    { id: "Кафе и развлечения", icon: "☕" },
+    { id: "Транспорт", icon: "🚕" },
+    { id: "Жилье и связь", icon: "🏠" },
+    { id: "Одежда и вещи", icon: "👕" },
+    { id: "Подписки и софт", icon: "💻" },
+    { id: "Здоровье и спорт", icon: "💊" },
+    { id: "Другое", icon: "📦" },
+  ],
+  income: [
+    { id: "Зарплата", icon: "💼" },
+    { id: "Фриланс / Проекты", icon: "⚡" },
+    { id: "Бизнес / Торговля", icon: "📈" },
+    { id: "Стипендия / Кэшбэк", icon: "🎓" },
+    { id: "Подарки / Переводы", icon: "🎁" },
+    { id: "Другое", icon: "🪙" },
   ],
 };
 
 const ACCOUNTS = ["Каспи", "Фридом", "Халык", "Наличными", "Другое"];
+const QUICK_AMOUNTS = [500, 1000, 2000, 5000, 10000];
 const PIE_COLORS = [
-  "#10b981",
-  "#3b82f6",
-  "#f59e0b",
-  "#ef4444",
-  "#8b5cf6",
-  "#ec4899",
-  "#14b8a6",
-  "#64748b",
+  "#10B981",
+  "#3B82F6",
+  "#F59E0B",
+  "#FB7185",
+  "#6366F1",
+  "#14B8A6",
+  "#EC4899",
+  "#64748B",
 ];
 
 export default function Finance() {
@@ -51,98 +60,216 @@ export default function Finance() {
     theme,
   } = useContext(GameContext);
 
-  // ИЗМЕНЕНИЕ: Теперь по умолчанию открывается вкладка добавления операции ('add')
   const [tab, setTab] = useState("add");
-
-  // Стейты для новой транзакции
   const [type, setType] = useState("expense");
   const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState(CATEGORIES.expense[0]);
+  const [category, setCategory] = useState(CATEGORIES.expense[0].id);
   const [account, setAccount] = useState("Каспи");
   const [note, setNote] = useState("");
+  const [justSaved, setJustSaved] = useState("");
 
-  // Стейты для новой цели
+  const [period, setPeriod] = useState("month");
+
   const [goalTitle, setGoalTitle] = useState("");
   const [goalTarget, setGoalTarget] = useState("");
   const [depositAmount, setDepositAmount] = useState({});
+  const [depositAccount, setDepositAccount] = useState("Каспи");
 
   const isLight = theme === "light";
   const c = {
-    bg: isLight ? "#f8fafc" : "#080a0f",
-    card: isLight ? "#ffffff" : "#12151c",
-    text: isLight ? "#0f172a" : "#fff",
-    muted: isLight ? "#64748b" : "#888",
-    border: isLight ? "#e2e8f0" : "#1f232b",
-    green: "#10b981",
-    red: "#ef4444",
-    input: isLight ? "#f1f5f9" : "#1a1d24",
+    card: isLight ? "#FFFFFF" : "#151921",
+    softBg: isLight ? "#F1F5F9" : "#1E2430",
+    border: isLight ? "rgba(15, 23, 42, 0.07)" : "rgba(255, 255, 255, 0.07)",
+    text: isLight ? "#0F172A" : "#F1F5F9",
+    muted: isLight ? "#64748B" : "#8B95A5",
+    green: "#10B981",
+    red: "#FB7185",
+    amber: "#F59E0B",
+    blue: "#3B82F6",
   };
 
-  const handleAdd = (e) => {
-    e.preventDefault();
-    if (!amount || amount <= 0) return;
-    addTransaction(type, amount, category, note, account);
+  const triggerSave = (chosenCategory) => {
+    const cleanAmt = toMoney(amount);
+    if (cleanAmt <= 0) return;
+    const finalCat = chosenCategory || category;
+    addTransaction(type, cleanAmt, finalCat, note, account);
     setAmount("");
     setNote("");
-    // После добавления можно оставить юзера здесь же, либо перекинуть в статистику.
-    // Оставляем здесь, вдруг он хочет добавить еще одну трату.
+    setJustSaved(
+      `${type === "income" ? "+" : "−"}${cleanAmt.toLocaleString()} ₸ • ${finalCat} (${account})`,
+    );
+    setTimeout(() => setJustSaved(""), 2500);
+  };
+
+  const handleFormSubmit = (e) => {
+    e.preventDefault();
+    triggerSave(category);
+  };
+
+  const handleCategoryTileClick = (catId) => {
+    setCategory(catId);
+    if (toMoney(amount) > 0) {
+      triggerSave(catId);
+    }
   };
 
   const handleAddGoal = (e) => {
     e.preventDefault();
-    if (!goalTitle || !goalTarget) return;
+    if (!goalTitle.trim() || toMoney(goalTarget) <= 0) return;
     addFinancialGoal(goalTitle, goalTarget);
     setGoalTitle("");
     setGoalTarget("");
   };
 
-  // ВЫЧИСЛЕНИЯ СТАТИСТИКИ
-  const totalIncome = transactions
-    .filter((t) => t.type === "income")
-    .reduce((acc, t) => acc + t.amount, 0);
-  const totalExpense = transactions
-    .filter((t) => t.type === "expense")
-    .reduce((acc, t) => acc + t.amount, 0);
-  const balance = totalIncome - totalExpense;
+  // 1. Точный баланс по каждой карте с учетом отложенных в фонды денег ('reserve')
+  const accountBalances = useMemo(() => {
+    return ACCOUNTS.map((accName) => {
+      const sum = transactions
+        .filter((t) => (t.account || "Другое") === accName)
+        .reduce((acc, t) => {
+          const val = toMoney(t.amount);
+          if (t.type === "income") return toMoney(acc + val);
+          return toMoney(acc - val);
+        }, 0);
+      return { name: accName, sum };
+    });
+  }, [transactions]);
 
-  // ВЫЧИСЛЕНИЯ ОСТАТКОВ ПО СЧЕТАМ
-  const accountBalances = ACCOUNTS.map((accName) => {
-    const sum = transactions
-      .filter((t) => (t.account || "Другое") === accName)
-      .reduce(
-        (acc, t) => acc + (t.type === "income" ? t.amount : -t.amount),
-        0,
+  const totalLiquidCash = useMemo(
+    () => accountBalances.reduce((acc, a) => toMoney(acc + a.sum), 0),
+    [accountBalances],
+  );
+
+  const totalReservedInGoals = useMemo(
+    () =>
+      financialGoals.reduce((acc, g) => toMoney(acc + toMoney(g.current)), 0),
+    [financialGoals],
+  );
+
+  // 2. Аналитика и инсайты по периоду
+  const now = new Date();
+  const currentMonth = now.getMonth();
+  const currentYear = now.getFullYear();
+
+  const filteredTx = useMemo(() => {
+    if (period === "all") return transactions;
+    return transactions.filter((t) => {
+      const d = new Date(t.date);
+      return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+    });
+  }, [transactions, period, currentMonth, currentYear]);
+
+  const totalIncome = useMemo(
+    () =>
+      filteredTx
+        .filter((t) => t.type === "income")
+        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
+    [filteredTx],
+  );
+
+  const totalExpense = useMemo(
+    () =>
+      filteredTx
+        .filter((t) => t.type === "expense")
+        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
+    [filteredTx],
+  );
+
+  const totalReservedPeriod = useMemo(
+    () =>
+      filteredTx
+        .filter((t) => t.type === "reserve")
+        .reduce((acc, t) => toMoney(acc + toMoney(t.amount)), 0),
+    [filteredTx],
+  );
+
+  const netFlow = toMoney(totalIncome - totalExpense - totalReservedPeriod);
+
+  const pieData = useMemo(() => {
+    const map = {};
+    filteredTx
+      .filter((t) => t.type === "expense")
+      .forEach((t) => {
+        map[t.category] = toMoney((map[t.category] || 0) + toMoney(t.amount));
+      });
+    return Object.keys(map)
+      .map((key) => ({ name: key, value: map[key] }))
+      .sort((a, b) => b.value - a.value);
+  }, [filteredTx]);
+
+  const insights = useMemo(() => {
+    const list = [];
+    const dayOfMonth = Math.max(1, now.getDate());
+    const dailyBurn = Math.round(totalExpense / dayOfMonth);
+
+    if (totalExpense > 0 && period === "month") {
+      list.push({
+        tag: "Темп трат",
+        color: c.blue,
+        text: `Средний расход: ${dailyBurn.toLocaleString()} ₸/день (~${(
+          dailyBurn * 30
+        ).toLocaleString()} ₸ за месяц).`,
+      });
+    }
+
+    if (pieData.length > 0 && totalExpense > 0) {
+      const topCat = pieData[0];
+      const share = Math.round((topCat.value / totalExpense) * 100);
+      list.push({
+        tag: share > 40 ? "Обрати внимание" : "Главная статья",
+        color: share > 40 ? c.amber : c.green,
+        text: `«${topCat.name}» занимает ${share}% расходов (${topCat.value.toLocaleString()} ₸).`,
+      });
+    }
+
+    if (totalIncome > 0) {
+      const savedRate = Math.round(
+        ((totalIncome - totalExpense) / totalIncome) * 100,
       );
-    return { name: accName, sum };
-  });
+      list.push({
+        tag: "Сохранение",
+        color: savedRate >= 20 ? c.green : c.red,
+        text:
+          savedRate >= 0
+            ? `Удалось сохранить ${savedRate}% от доходов (${toMoney(
+                totalIncome - totalExpense,
+              ).toLocaleString()} ₸).`
+            : `Траты превысили доходы периода на ${Math.abs(
+                toMoney(totalIncome - totalExpense),
+              ).toLocaleString()} ₸.`,
+      });
+    }
 
-  // ДАННЫЕ ДЛЯ ГРАФИКОВ
+    return list;
+  }, [
+    totalExpense,
+    totalIncome,
+    pieData,
+    period,
+    now,
+    c.blue,
+    c.amber,
+    c.green,
+    c.red,
+  ]);
+
   const barData = [
     { name: "Доход", value: totalIncome, fill: c.green },
     { name: "Расход", value: totalExpense, fill: c.red },
+    { name: "В копилки", value: totalReservedPeriod, fill: c.blue },
   ];
-
-  const expensesByCategory = transactions
-    .filter((t) => t.type === "expense")
-    .reduce((acc, t) => {
-      acc[t.category] = (acc[t.category] || 0) + t.amount;
-      return acc;
-    }, {});
-
-  const pieData = Object.keys(expensesByCategory)
-    .map((key) => ({ name: key, value: expensesByCategory[key] }))
-    .sort((a, b) => b.value - a.value);
 
   const inputStyle = {
     width: "100%",
-    padding: "10px",
-    borderRadius: "8px",
+    minWidth: 0,
+    boxSizing: "border-box",
+    padding: "13px 16px",
+    borderRadius: "14px",
     border: `1px solid ${c.border}`,
-    background: c.input,
+    background: c.softBg,
     color: c.text,
     fontSize: "14px",
-    marginBottom: "10px",
-    boxSizing: "border-box",
+    outline: "none",
   };
 
   return (
@@ -150,272 +277,435 @@ export default function Finance() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       style={{
-        padding: "10px",
-        maxWidth: "600px",
+        padding: "4px 14px 100px 14px",
+        maxWidth: "580px",
         margin: "0 auto",
-        fontFamily: "sans-serif",
+        boxSizing: "border-box",
+        overflowX: "hidden",
       }}
     >
       <TutorialBanner
         pageId="finance"
-        icon="🏦"
-        title="Королевская Казна"
-        text="Управляй реальными деньгами. Выбирай банк при оплате, копи на квартиру и следи за красивой статистикой!"
+        title="Учет финансов за 2 касания"
+        text="Введи сумму и сразу коснись нужной категории — запись сохранится мгновенно. Глубокие графики находятся во вкладке «Анализ»."
       />
 
-      {/* ИЗМЕНЕНИЕ: Поменяли порядок кнопок (Операция -> Счета -> Статистика) */}
+      {/* СВОДКА: СВОБОДНО НА КАРТАХ + ОТЛОЖЕНО В КОПИЛКИ */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+          gap: "10px",
+          marginBottom: "16px",
+        }}
+      >
+        <div
+          style={{
+            background: c.card,
+            padding: "16px 14px",
+            borderRadius: "18px",
+            border: `1px solid ${c.border}`,
+            minWidth: 0,
+          }}
+        >
+          <div style={{ fontSize: "11px", color: c.muted, fontWeight: "600" }}>
+            Свободно на картах
+          </div>
+          <div
+            style={{
+              fontSize: "19px",
+              fontWeight: "800",
+              color: totalLiquidCash >= 0 ? c.text : c.red,
+              marginTop: "4px",
+              wordBreak: "break-word",
+            }}
+          >
+            {totalLiquidCash.toLocaleString()} ₸
+          </div>
+        </div>
+        <div
+          style={{
+            background: c.card,
+            padding: "16px 14px",
+            borderRadius: "18px",
+            border: `1px solid ${c.border}`,
+            minWidth: 0,
+          }}
+        >
+          <div style={{ fontSize: "11px", color: c.muted, fontWeight: "600" }}>
+            В копилках
+          </div>
+          <div
+            style={{
+              fontSize: "19px",
+              fontWeight: "800",
+              color: c.green,
+              marginTop: "4px",
+              wordBreak: "break-word",
+            }}
+          >
+            {totalReservedInGoals.toLocaleString()} ₸
+          </div>
+        </div>
+      </div>
+
+      {/* ПЕРЕКЛЮЧАТЕЛЬ ВКЛАДОК */}
       <div
         style={{
           display: "flex",
           background: c.card,
-          borderRadius: "12px",
-          padding: "4px",
-          marginBottom: "15px",
+          borderRadius: "18px",
+          padding: "5px",
+          marginBottom: "18px",
           border: `1px solid ${c.border}`,
+          gap: "4px",
         }}
       >
-        <button
-          onClick={() => setTab("add")}
-          style={{
-            flex: 1,
-            padding: "8px",
-            borderRadius: "8px",
-            border: "none",
-            background: tab === "add" ? "#8b5cf6" : "transparent",
-            color: tab === "add" ? "#fff" : c.muted,
-            fontWeight: "bold",
-            fontSize: "13px",
-            transition: "0.2s",
-          }}
-        >
-          + Операция
-        </button>
-        <button
-          onClick={() => setTab("accounts")}
-          style={{
-            flex: 1,
-            padding: "8px",
-            borderRadius: "8px",
-            border: "none",
-            background: tab === "accounts" ? "#3b82f6" : "transparent",
-            color: tab === "accounts" ? "#fff" : c.muted,
-            fontWeight: "bold",
-            fontSize: "13px",
-            transition: "0.2s",
-          }}
-        >
-          Счета и Цели
-        </button>
-        <button
-          onClick={() => setTab("stats")}
-          style={{
-            flex: 1,
-            padding: "8px",
-            borderRadius: "8px",
-            border: "none",
-            background: tab === "stats" ? c.green : "transparent",
-            color: tab === "stats" ? "#fff" : c.muted,
-            fontWeight: "bold",
-            fontSize: "13px",
-            transition: "0.2s",
-          }}
-        >
-          Статистика
-        </button>
+        {[
+          { id: "add", label: "Быстрый ввод" },
+          { id: "accounts", label: "Счета и копилки" },
+          { id: "stats", label: "Анализ" },
+        ].map((item) => {
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setTab(item.id)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                padding: "10px 6px",
+                borderRadius: "13px",
+                border: "none",
+                background: active ? c.softBg : "transparent",
+                color: active ? c.text : c.muted,
+                fontWeight: active ? "700" : "500",
+                fontSize: "12px",
+                cursor: "pointer",
+              }}
+            >
+              {item.label}
+            </button>
+          );
+        })}
       </div>
 
       <AnimatePresence mode="wait">
-        {/* ВКЛАДКА: ДОБАВЛЕНИЕ ОПЕРАЦИИ */}
+        {/* ВКЛАДКА 1: ВВОД ЗА 2 КАСАНИЯ */}
         {tab === "add" && (
           <motion.div
             key="add"
-            initial={{ opacity: 0, x: -10 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
             <form
-              onSubmit={handleAdd}
+              onSubmit={handleFormSubmit}
               style={{
                 background: c.card,
-                padding: "20px",
-                borderRadius: "16px",
+                padding: "20px 16px",
+                borderRadius: "24px",
                 border: `1px solid ${c.border}`,
+                boxSizing: "border-box",
+                overflow: "hidden",
               }}
             >
               <div
                 style={{
                   display: "flex",
-                  background: c.input,
-                  borderRadius: "8px",
+                  background: c.softBg,
+                  borderRadius: "14px",
                   padding: "4px",
-                  marginBottom: "15px",
+                  marginBottom: "16px",
                 }}
               >
                 <button
                   type="button"
                   onClick={() => {
                     setType("expense");
-                    setCategory(CATEGORIES.expense[0]);
+                    setCategory(CATEGORIES.expense[0].id);
                   }}
                   style={{
                     flex: 1,
-                    padding: "8px",
-                    borderRadius: "6px",
+                    padding: "10px",
+                    borderRadius: "11px",
                     border: "none",
-                    background: type === "expense" ? c.red : "transparent",
-                    color: type === "expense" ? "#fff" : c.muted,
-                    fontWeight: "bold",
+                    cursor: "pointer",
+                    background: type === "expense" ? c.card : "transparent",
+                    color: type === "expense" ? c.text : c.muted,
+                    fontWeight: "700",
                     fontSize: "13px",
                   }}
                 >
-                  Расход
+                  Расход (−)
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setType("income");
-                    setCategory(CATEGORIES.income[0]);
+                    setCategory(CATEGORIES.income[0].id);
                   }}
                   style={{
                     flex: 1,
-                    padding: "8px",
-                    borderRadius: "6px",
+                    padding: "10px",
+                    borderRadius: "11px",
                     border: "none",
-                    background: type === "income" ? c.green : "transparent",
-                    color: type === "income" ? "#fff" : c.muted,
-                    fontWeight: "bold",
+                    cursor: "pointer",
+                    background:
+                      type === "income"
+                        ? "rgba(16, 185, 129, 0.16)"
+                        : "transparent",
+                    color: type === "income" ? c.green : c.muted,
+                    fontWeight: "700",
                     fontSize: "13px",
                   }}
                 >
-                  Доход
+                  Доход (+)
                 </button>
               </div>
 
-              <label
-                style={{
-                  fontSize: "12px",
-                  color: c.muted,
-                  display: "block",
-                  marginBottom: "4px",
-                }}
-              >
-                Откуда / Куда (Банк)
-              </label>
-              <select
-                value={account}
-                onChange={(e) => setAccount(e.target.value)}
-                style={inputStyle}
-              >
-                {ACCOUNTS.map((acc) => (
-                  <option key={acc} value={acc}>
-                    {acc}
-                  </option>
-                ))}
-              </select>
-
-              <label
-                style={{
-                  fontSize: "12px",
-                  color: c.muted,
-                  display: "block",
-                  marginBottom: "4px",
-                }}
-              >
-                Сумма (₸)
-              </label>
               <input
                 type="number"
+                step="any"
+                inputMode="decimal"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                style={{ ...inputStyle, fontSize: "18px", fontWeight: "bold" }}
+                placeholder="0 ₸"
+                style={{
+                  ...inputStyle,
+                  fontSize: "26px",
+                  fontWeight: "800",
+                  textAlign: "center",
+                  marginBottom: "12px",
+                  padding: "14px",
+                }}
                 required
               />
 
-              <label
+              {/* Быстрые суммы */}
+              <div
                 style={{
-                  fontSize: "12px",
-                  color: c.muted,
-                  display: "block",
-                  marginBottom: "4px",
+                  display: "flex",
+                  justifyContent: "center",
+                  gap: "6px",
+                  flexWrap: "wrap",
+                  marginBottom: "16px",
                 }}
               >
-                Категория
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                style={inputStyle}
-              >
-                {CATEGORIES[type].map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
+                {QUICK_AMOUNTS.map((q) => (
+                  <button
+                    type="button"
+                    key={q}
+                    onClick={() =>
+                      setAmount((prev) =>
+                        String(toMoney((Number(prev) || 0) + q)),
+                      )
+                    }
+                    style={{
+                      background: c.softBg,
+                      border: "none",
+                      color: c.text,
+                      borderRadius: "999px",
+                      padding: "7px 12px",
+                      fontSize: "12px",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                    }}
+                  >
+                    +{q.toLocaleString()}
+                  </button>
                 ))}
-              </select>
+                {amount && (
+                  <button
+                    type="button"
+                    onClick={() => setAmount("")}
+                    style={{
+                      background: "transparent",
+                      border: `1px solid ${c.border}`,
+                      color: c.muted,
+                      borderRadius: "999px",
+                      padding: "7px 12px",
+                      fontSize: "12px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Сброс
+                  </button>
+                )}
+              </div>
 
-              <label
+              {/* Счет / Карта (теперь с flexWrap, чтобы ничего не обрезалось справа) */}
+              <div
+                style={{
+                  display: "flex",
+                  gap: "6px",
+                  flexWrap: "wrap",
+                  justifyContent: "center",
+                  marginBottom: "16px",
+                }}
+              >
+                {ACCOUNTS.map((acc) => {
+                  const active = account === acc;
+                  return (
+                    <button
+                      type="button"
+                      key={acc}
+                      onClick={() => setAccount(acc)}
+                      style={{
+                        flex: "1 1 auto",
+                        minWidth: "78px",
+                        padding: "9px 10px",
+                        borderRadius: "12px",
+                        cursor: "pointer",
+                        fontSize: "12px",
+                        fontWeight: "600",
+                        background: active
+                          ? "rgba(16, 185, 129, 0.14)"
+                          : c.softBg,
+                        color: active ? c.green : c.muted,
+                        border: `1px solid ${active ? c.green : "transparent"}`,
+                        textAlign: "center",
+                      }}
+                    >
+                      {acc}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Заголовок категорий */}
+              <div
                 style={{
                   fontSize: "12px",
                   color: c.muted,
-                  display: "block",
-                  marginBottom: "4px",
+                  fontWeight: "600",
+                  marginBottom: "10px",
+                  textAlign: "center",
                 }}
               >
-                Комментарий (необязательно)
-              </label>
+                {toMoney(amount) > 0
+                  ? "Коснись категории для мгновенного сохранения:"
+                  : "Выбери категорию:"}
+              </div>
+
+              {/* ИСПРАВЛЕННАЯ СЕТКА КАТЕГОРИЙ: minmax(0, 1fr) + перенос длинных слов */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                  gap: "8px",
+                  marginBottom: "16px",
+                  width: "100%",
+                }}
+              >
+                {CATEGORIES[type].map((cat) => {
+                  const selected = category === cat.id;
+                  return (
+                    <button
+                      type="button"
+                      key={cat.id}
+                      onClick={() => handleCategoryTileClick(cat.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        padding: "12px 10px",
+                        minWidth: 0,
+                        width: "100%",
+                        boxSizing: "border-box",
+                        borderRadius: "15px",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        background: c.softBg,
+                        border: `1.5px solid ${
+                          selected ? c.green : "transparent"
+                        }`,
+                        color: c.text,
+                        fontSize: "12.5px",
+                        fontWeight: "600",
+                        lineHeight: "1.25",
+                      }}
+                    >
+                      <span style={{ fontSize: "17px", flexShrink: 0 }}>
+                        {cat.icon}
+                      </span>
+                      <span
+                        style={{
+                          minWidth: 0,
+                          overflowWrap: "break-word",
+                          wordBreak: "break-word",
+                        }}
+                      >
+                        {cat.id}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="За что именно..."
-                style={inputStyle}
+                placeholder="Заметка (необязательно)..."
+                style={{
+                  ...inputStyle,
+                  marginBottom: "14px",
+                  fontSize: "13px",
+                }}
               />
+
+              {justSaved && (
+                <div
+                  style={{
+                    background: "rgba(16, 185, 129, 0.14)",
+                    color: c.green,
+                    padding: "11px 14px",
+                    borderRadius: "14px",
+                    fontSize: "13px",
+                    fontWeight: "700",
+                    marginBottom: "14px",
+                    textAlign: "center",
+                  }}
+                >
+                  ✓ Записано: {justSaved}
+                </div>
+              )}
 
               <button
                 type="submit"
                 style={{
                   width: "100%",
-                  padding: "12px",
-                  borderRadius: "8px",
+                  padding: "14px",
+                  borderRadius: "14px",
                   border: "none",
-                  background: "#8b5cf6",
-                  color: "#fff",
-                  fontWeight: "bold",
-                  fontSize: "15px",
-                  marginTop: "10px",
+                  background: c.green,
+                  color: "#0E1116",
+                  fontWeight: "700",
+                  fontSize: "14px",
                   cursor: "pointer",
                 }}
               >
-                Добавить запись
+                Сохранить ({category})
               </button>
             </form>
           </motion.div>
         )}
 
-        {/* ВКЛАДКА: СЧЕТА И ЦЕЛИ */}
+        {/* ВКЛАДКА 2: СЧЕТА И КОПИЛКИ */}
         {tab === "accounts" && (
           <motion.div
             key="accounts"
-            initial={{ opacity: 0, x: 0 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
-            <h4
-              style={{
-                margin: "0 0 10px 5px",
-                color: c.text,
-                fontSize: "14px",
-              }}
-            >
-              Мои Счета
-            </h4>
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(100px, 1fr))",
-                gap: "8px",
-                marginBottom: "20px",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: "10px",
+                marginBottom: "22px",
               }}
             >
               {accountBalances.map((acc) => (
@@ -423,10 +713,10 @@ export default function Finance() {
                   key={acc.name}
                   style={{
                     background: c.card,
-                    padding: "12px",
-                    borderRadius: "12px",
+                    padding: "14px",
+                    borderRadius: "18px",
                     border: `1px solid ${c.border}`,
-                    textAlign: "center",
+                    minWidth: 0,
                   }}
                 >
                   <div
@@ -440,9 +730,10 @@ export default function Finance() {
                   </div>
                   <div
                     style={{
-                      fontSize: "14px",
-                      fontWeight: "bold",
+                      fontSize: "16px",
+                      fontWeight: "800",
                       color: acc.sum >= 0 ? c.text : c.red,
+                      wordBreak: "break-word",
                     }}
                   >
                     {acc.sum.toLocaleString()} ₸
@@ -451,295 +742,476 @@ export default function Finance() {
               ))}
             </div>
 
-            <h4
+            <div
               style={{
-                margin: "0 0 10px 5px",
-                color: c.text,
-                fontSize: "14px",
+                background: c.card,
+                padding: "20px 16px",
+                borderRadius: "24px",
+                border: `1px solid ${c.border}`,
+                boxSizing: "border-box",
               }}
             >
-              Копилка (Квартира, Машина)
-            </h4>
-
-            <form
-              onSubmit={handleAddGoal}
-              style={{ display: "flex", gap: "8px", marginBottom: "15px" }}
-            >
-              <input
-                type="text"
-                placeholder="Название (Квартира)"
-                value={goalTitle}
-                onChange={(e) => setGoalTitle(e.target.value)}
-                style={{ ...inputStyle, marginBottom: 0, flex: 2 }}
-                required
-              />
-              <input
-                type="number"
-                placeholder="Сумма"
-                value={goalTarget}
-                onChange={(e) => setGoalTarget(e.target.value)}
-                style={{ ...inputStyle, marginBottom: 0, flex: 1 }}
-                required
-              />
-              <button
-                type="submit"
+              <div
                 style={{
-                  background: "#3b82f6",
-                  color: "#fff",
-                  border: "none",
-                  borderRadius: "8px",
-                  padding: "0 15px",
-                  fontWeight: "bold",
-                  cursor: "pointer",
+                  fontSize: "16px",
+                  fontWeight: "700",
+                  color: c.text,
+                  marginBottom: "14px",
                 }}
               >
-                +
-              </button>
-            </form>
+                Целевые фонды и копилки
+              </div>
 
-            <div
-              style={{ display: "flex", flexDirection: "column", gap: "10px" }}
-            >
-              {financialGoals.map((goal) => {
-                const percent = Math.min(
-                  100,
-                  Math.round((goal.current / goal.target) * 100),
-                );
-                return (
-                  <div
-                    key={goal.id}
-                    style={{
-                      background: c.card,
-                      padding: "15px",
-                      borderRadius: "16px",
-                      border: `1px solid ${c.border}`,
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        marginBottom: "8px",
-                      }}
-                    >
-                      <strong style={{ color: c.text, fontSize: "14px" }}>
-                        {goal.title}
-                      </strong>
-                      <button
-                        onClick={() => deleteFinancialGoal(goal.id)}
-                        style={{
-                          background: "none",
-                          border: "none",
-                          color: c.muted,
-                          padding: 0,
-                          cursor: "pointer",
-                        }}
-                      >
-                        ✖
-                      </button>
-                    </div>
+              <form
+                onSubmit={handleAddGoal}
+                style={{
+                  display: "flex",
+                  gap: "8px",
+                  marginBottom: "14px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <input
+                  type="text"
+                  placeholder="На что копим?"
+                  value={goalTitle}
+                  onChange={(e) => setGoalTitle(e.target.value)}
+                  style={{ ...inputStyle, flex: "2 1 140px" }}
+                  required
+                />
+                <input
+                  type="number"
+                  placeholder="Цель ₸"
+                  value={goalTarget}
+                  onChange={(e) => setGoalTarget(e.target.value)}
+                  style={{ ...inputStyle, flex: "1 1 90px" }}
+                  required
+                />
+                <button
+                  type="submit"
+                  style={{
+                    background: c.green,
+                    color: "#0E1116",
+                    border: "none",
+                    borderRadius: "14px",
+                    padding: "12px 18px",
+                    fontWeight: "800",
+                    cursor: "pointer",
+                  }}
+                >
+                  +
+                </button>
+              </form>
 
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "12px",
-                        color: c.muted,
-                        marginBottom: "5px",
-                      }}
-                    >
-                      <span>{goal.current.toLocaleString()} ₸</span>
-                      <span>{goal.target.toLocaleString()} ₸</span>
-                    </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "8px",
+                  marginBottom: "16px",
+                  fontSize: "12px",
+                  color: c.muted,
+                  flexWrap: "wrap",
+                }}
+              >
+                <span>Списывать пополнения со счета:</span>
+                <select
+                  value={depositAccount}
+                  onChange={(e) => setDepositAccount(e.target.value)}
+                  style={{
+                    background: c.softBg,
+                    color: c.text,
+                    border: "none",
+                    borderRadius: "10px",
+                    padding: "6px 10px",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    outline: "none",
+                  }}
+                >
+                  {ACCOUNTS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                  <option value="Без списания">Без списания с карты</option>
+                </select>
+              </div>
 
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
+                {financialGoals.map((goal) => {
+                  const percent = Math.min(
+                    100,
+                    Math.round(
+                      (toMoney(goal.current) /
+                        Math.max(1, toMoney(goal.target))) *
+                        100,
+                    ),
+                  );
+                  return (
                     <div
+                      key={goal.id}
                       style={{
-                        height: "8px",
-                        background: c.input,
-                        borderRadius: "4px",
-                        overflow: "hidden",
-                        marginBottom: "10px",
+                        background: c.softBg,
+                        padding: "16px",
+                        borderRadius: "18px",
                       }}
                     >
                       <div
                         style={{
-                          width: `${percent}%`,
-                          height: "100%",
-                          background: "#3b82f6",
-                          transition: "width 0.3s",
-                        }}
-                      ></div>
-                    </div>
-
-                    <div style={{ display: "flex", gap: "8px" }}>
-                      <input
-                        type="number"
-                        placeholder="Пополнить..."
-                        value={depositAmount[goal.id] || ""}
-                        onChange={(e) =>
-                          setDepositAmount({
-                            ...depositAmount,
-                            [goal.id]: e.target.value,
-                          })
-                        }
-                        style={{
-                          ...inputStyle,
-                          marginBottom: 0,
-                          flex: 1,
-                          padding: "6px 10px",
-                        }}
-                      />
-                      <button
-                        onClick={() => {
-                          if (depositAmount[goal.id]) {
-                            updateFinancialGoal(
-                              goal.id,
-                              depositAmount[goal.id],
-                            );
-                            setDepositAmount({
-                              ...depositAmount,
-                              [goal.id]: "",
-                            });
-                          }
-                        }}
-                        style={{
-                          background: c.input,
-                          border: `1px solid ${c.border}`,
-                          color: c.text,
-                          borderRadius: "8px",
-                          padding: "0 15px",
-                          fontSize: "12px",
-                          fontWeight: "bold",
-                          cursor: "pointer",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          marginBottom: "6px",
                         }}
                       >
-                        Внести
-                      </button>
+                        <strong style={{ color: c.text, fontSize: "14px" }}>
+                          {goal.title}
+                        </strong>
+                        <button
+                          onClick={() => deleteFinancialGoal(goal.id)}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            color: c.muted,
+                            cursor: "pointer",
+                          }}
+                        >
+                          <Icon name="trash" size={14} color={c.muted} />
+                        </button>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: "12px",
+                          color: c.muted,
+                          marginBottom: "8px",
+                          fontWeight: "600",
+                        }}
+                      >
+                        <span style={{ color: c.green }}>
+                          {toMoney(goal.current).toLocaleString()} ₸ ({percent}
+                          %)
+                        </span>
+                        <span>
+                          из {toMoney(goal.target).toLocaleString()} ₸
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          height: "6px",
+                          background: c.card,
+                          borderRadius: "999px",
+                          overflow: "hidden",
+                          marginBottom: "12px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${percent}%`,
+                            height: "100%",
+                            background: c.green,
+                            borderRadius: "999px",
+                            transition: "width 0.3s",
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        <input
+                          type="number"
+                          placeholder="Сумма пополнения..."
+                          value={depositAmount[goal.id] || ""}
+                          onChange={(e) =>
+                            setDepositAmount({
+                              ...depositAmount,
+                              [goal.id]: e.target.value,
+                            })
+                          }
+                          style={{
+                            ...inputStyle,
+                            background: c.card,
+                            flex: 1,
+                            padding: "10px 12px",
+                            fontSize: "13px",
+                          }}
+                        />
+                        <button
+                          onClick={() => {
+                            if (toMoney(depositAmount[goal.id]) > 0) {
+                              updateFinancialGoal(
+                                goal.id,
+                                depositAmount[goal.id],
+                                depositAccount,
+                              );
+                              setDepositAmount({
+                                ...depositAmount,
+                                [goal.id]: "",
+                              });
+                            }
+                          }}
+                          style={{
+                            background: c.card,
+                            border: `1px solid ${c.border}`,
+                            color: c.text,
+                            borderRadius: "12px",
+                            padding: "0 14px",
+                            fontSize: "12px",
+                            fontWeight: "700",
+                            cursor: "pointer",
+                            flexShrink: 0,
+                          }}
+                        >
+                          Отложить
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           </motion.div>
         )}
 
-        {/* ВКЛАДКА: СТАТИСТИКА (КАК НА СКРИНЕ) */}
+        {/* ВКЛАДКА 3: АНАЛИЗ, ГРАФИКИ И УМНЫЕ ИНСАЙТЫ */}
         {tab === "stats" && (
           <motion.div
             key="stats"
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
             <div
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr 1fr",
-                gap: "10px",
-                marginBottom: "15px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: "14px",
               }}
             >
+              <span
+                style={{ fontSize: "13px", color: c.text, fontWeight: "700" }}
+              >
+                Период анализа
+              </span>
               <div
                 style={{
+                  display: "flex",
+                  gap: "4px",
                   background: c.card,
-                  padding: "15px 10px",
+                  padding: "4px",
                   borderRadius: "12px",
-                  textAlign: "center",
                   border: `1px solid ${c.border}`,
                 }}
               >
-                <div
+                <button
+                  onClick={() => setPeriod("month")}
                   style={{
+                    padding: "6px 12px",
+                    borderRadius: "9px",
+                    border: "none",
                     fontSize: "12px",
-                    color: c.muted,
-                    marginBottom: "5px",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                    background: period === "month" ? c.softBg : "transparent",
+                    color: period === "month" ? c.text : c.muted,
                   }}
                 >
-                  📈 Доход
-                </div>
-                <div
+                  Этот месяц
+                </button>
+                <button
+                  onClick={() => setPeriod("all")}
                   style={{
-                    color: c.green,
-                    fontWeight: "bold",
-                    fontSize: "14px",
-                  }}
-                >
-                  {totalIncome.toLocaleString()} ₸
-                </div>
-              </div>
-              <div
-                style={{
-                  background: c.card,
-                  padding: "15px 10px",
-                  borderRadius: "12px",
-                  textAlign: "center",
-                  border: `1px solid ${c.border}`,
-                }}
-              >
-                <div
-                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "9px",
+                    border: "none",
                     fontSize: "12px",
-                    color: c.muted,
-                    marginBottom: "5px",
+                    fontWeight: "600",
+                    cursor: "pointer",
+                    background: period === "all" ? c.softBg : "transparent",
+                    color: period === "all" ? c.text : c.muted,
                   }}
                 >
-                  📉 Расход
-                </div>
-                <div
-                  style={{ color: c.red, fontWeight: "bold", fontSize: "14px" }}
-                >
-                  {totalExpense.toLocaleString()} ₸
-                </div>
-              </div>
-              <div
-                style={{
-                  background: c.card,
-                  padding: "15px 10px",
-                  borderRadius: "12px",
-                  textAlign: "center",
-                  border: `1px solid ${c.border}`,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "12px",
-                    color: c.muted,
-                    marginBottom: "5px",
-                  }}
-                >
-                  ⚖️ Итог
-                </div>
-                <div
-                  style={{
-                    color: balance >= 0 ? c.green : c.red,
-                    fontWeight: "bold",
-                    fontSize: "14px",
-                  }}
-                >
-                  {balance.toLocaleString()} ₸
-                </div>
+                  Всё время
+                </button>
               </div>
             </div>
 
             <div
               style={{
-                background: c.card,
-                padding: "15px",
-                borderRadius: "16px",
-                border: `1px solid ${c.border}`,
-                marginBottom: "15px",
+                display: "grid",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gap: "8px",
+                marginBottom: "16px",
               }}
             >
-              <h4
+              <div
                 style={{
-                  margin: "0 0 15px 0",
-                  color: c.text,
-                  fontSize: "14px",
+                  background: c.card,
+                  padding: "14px 10px",
+                  borderRadius: "16px",
+                  border: `1px solid ${c.border}`,
+                  minWidth: 0,
                 }}
               >
-                Доход / Расход
-              </h4>
-              <div style={{ height: "150px" }}>
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: c.muted,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Доход
+                </div>
+                <div
+                  style={{
+                    color: c.green,
+                    fontWeight: "800",
+                    fontSize: "13px",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  +{totalIncome.toLocaleString()} ₸
+                </div>
+              </div>
+              <div
+                style={{
+                  background: c.card,
+                  padding: "14px 10px",
+                  borderRadius: "16px",
+                  border: `1px solid ${c.border}`,
+                  minWidth: 0,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: c.muted,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Расход
+                </div>
+                <div
+                  style={{
+                    color: c.red,
+                    fontWeight: "800",
+                    fontSize: "13px",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  −{totalExpense.toLocaleString()} ₸
+                </div>
+              </div>
+              <div
+                style={{
+                  background: c.card,
+                  padding: "14px 10px",
+                  borderRadius: "16px",
+                  border: `1px solid ${c.border}`,
+                  minWidth: 0,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "11px",
+                    color: c.muted,
+                    marginBottom: "4px",
+                  }}
+                >
+                  Остаток
+                </div>
+                <div
+                  style={{
+                    color: netFlow >= 0 ? c.text : c.red,
+                    fontWeight: "800",
+                    fontSize: "13px",
+                    wordBreak: "break-word",
+                  }}
+                >
+                  {netFlow.toLocaleString()} ₸
+                </div>
+              </div>
+            </div>
+
+            {/* АВТОМАТИЧЕСКИЕ ИНСАЙТЫ */}
+            {insights.length > 0 && (
+              <div
+                style={{
+                  background: c.card,
+                  padding: "18px",
+                  borderRadius: "20px",
+                  border: `1px solid ${c.border}`,
+                  marginBottom: "16px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: "12px",
+                    color: c.muted,
+                    fontWeight: "700",
+                  }}
+                >
+                  Наблюдения по бюджету
+                </div>
+                {insights.map((ins, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background: c.softBg,
+                      padding: "10px 14px",
+                      borderRadius: "12px",
+                      fontSize: "12px",
+                      lineHeight: "1.45",
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: ins.color,
+                        fontWeight: "700",
+                        marginRight: "6px",
+                      }}
+                    >
+                      {ins.tag}:
+                    </span>
+                    <span style={{ color: c.text }}>{ins.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div
+              style={{
+                background: c.card,
+                padding: "18px",
+                borderRadius: "20px",
+                border: `1px solid ${c.border}`,
+                marginBottom: "16px",
+              }}
+            >
+              <div
+                style={{
+                  margin: "0 0 12px 0",
+                  color: c.text,
+                  fontSize: "13px",
+                  fontWeight: "700",
+                }}
+              >
+                Баланс потоков
+              </div>
+              <div style={{ height: "140px" }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={barData}>
                     <XAxis
@@ -753,11 +1225,11 @@ export default function Finance() {
                       contentStyle={{
                         background: c.card,
                         border: `1px solid ${c.border}`,
-                        borderRadius: "8px",
+                        borderRadius: "12px",
                         color: c.text,
                       }}
                     />
-                    <Bar dataKey="value" radius={[4, 4, 0, 0]} barSize={40} />
+                    <Bar dataKey="value" radius={[8, 8, 8, 8]} barSize={36} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -766,45 +1238,61 @@ export default function Finance() {
             <div
               style={{
                 background: c.card,
-                padding: "15px",
-                borderRadius: "16px",
+                padding: "18px",
+                borderRadius: "20px",
                 border: `1px solid ${c.border}`,
-                marginBottom: "15px",
+                marginBottom: "20px",
               }}
             >
-              <h4
+              <div
                 style={{
-                  margin: "0 0 15px 0",
+                  margin: "0 0 12px 0",
                   color: c.text,
-                  fontSize: "14px",
+                  fontSize: "13px",
+                  fontWeight: "700",
                 }}
               >
                 Категории расходов
-              </h4>
+              </div>
               {pieData.length === 0 ? (
                 <p
                   style={{
                     color: c.muted,
-                    fontSize: "12px",
+                    fontSize: "13px",
                     textAlign: "center",
+                    padding: "16px 0",
                   }}
                 >
-                  Нет расходов
+                  Нет расходов за выбранный период
                 </p>
               ) : (
-                <div style={{ display: "flex", alignItems: "center" }}>
-                  <div style={{ width: "120px", height: "120px" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: "115px",
+                      height: "115px",
+                      flexShrink: 0,
+                      margin: "0 auto",
+                    }}
+                  >
                     <ResponsiveContainer width="100%" height="100%">
                       <PieChart>
                         <Pie
                           data={pieData}
-                          innerRadius={35}
-                          outerRadius={55}
-                          paddingAngle={2}
+                          innerRadius={34}
+                          outerRadius={52}
+                          paddingAngle={3}
                           dataKey="value"
                           stroke="none"
                         >
-                          {pieData.map((entry, index) => (
+                          {pieData.map((_, index) => (
                             <Cell
                               key={`cell-${index}`}
                               fill={PIE_COLORS[index % PIE_COLORS.length]}
@@ -815,7 +1303,7 @@ export default function Finance() {
                           contentStyle={{
                             background: c.card,
                             border: `1px solid ${c.border}`,
-                            borderRadius: "8px",
+                            borderRadius: "12px",
                             color: c.text,
                             fontSize: "12px",
                           }}
@@ -823,58 +1311,80 @@ export default function Finance() {
                       </PieChart>
                     </ResponsiveContainer>
                   </div>
-                  <div style={{ flex: 1, paddingLeft: "10px" }}>
-                    {pieData.slice(0, 4).map((entry, index) => (
-                      <div
-                        key={index}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          fontSize: "12px",
-                          marginBottom: "6px",
-                        }}
-                      >
-                        <span
+                  <div style={{ flex: "1 1 160px", minWidth: 0 }}>
+                    {pieData.slice(0, 5).map((entry, index) => {
+                      const pct =
+                        totalExpense > 0
+                          ? Math.round((entry.value / totalExpense) * 100)
+                          : 0;
+                      return (
+                        <div
+                          key={index}
                           style={{
-                            color: c.text,
                             display: "flex",
-                            alignItems: "center",
-                            gap: "5px",
+                            justifyContent: "space-between",
+                            fontSize: "12px",
+                            marginBottom: "6px",
+                            gap: "8px",
                           }}
                         >
                           <span
                             style={{
-                              width: "8px",
-                              height: "8px",
-                              borderRadius: "50%",
-                              background: PIE_COLORS[index % PIE_COLORS.length],
+                              color: c.text,
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              minWidth: 0,
                             }}
-                          ></span>
-                          {entry.name}
-                        </span>
-                        <strong style={{ color: c.text }}>
-                          {entry.value.toLocaleString()} ₸
-                        </strong>
-                      </div>
-                    ))}
+                          >
+                            <span
+                              style={{
+                                width: "8px",
+                                height: "8px",
+                                borderRadius: "50%",
+                                background:
+                                  PIE_COLORS[index % PIE_COLORS.length],
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span
+                              style={{
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {entry.name}
+                            </span>
+                            <span style={{ color: c.muted, flexShrink: 0 }}>
+                              ({pct}%)
+                            </span>
+                          </span>
+                          <strong style={{ color: c.text, flexShrink: 0 }}>
+                            {entry.value.toLocaleString()} ₸
+                          </strong>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
 
-            <h4
+            <div
               style={{
-                margin: "0 0 10px 5px",
-                color: c.text,
-                fontSize: "14px",
+                margin: "0 0 10px 4px",
+                color: c.muted,
+                fontSize: "13px",
+                fontWeight: "600",
               }}
             >
-              История операций
-            </h4>
+              История записей ({filteredTx.length})
+            </div>
             <div
               style={{ display: "flex", flexDirection: "column", gap: "8px" }}
             >
-              {transactions.slice(0, 10).map((t) => (
+              {filteredTx.slice(0, 20).map((t) => (
                 <div
                   key={t.id}
                   style={{
@@ -882,16 +1392,17 @@ export default function Finance() {
                     justifyContent: "space-between",
                     alignItems: "center",
                     background: c.card,
-                    padding: "12px",
-                    borderRadius: "12px",
+                    padding: "14px 16px",
+                    borderRadius: "16px",
                     border: `1px solid ${c.border}`,
+                    gap: "10px",
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div
                       style={{
                         color: c.text,
-                        fontWeight: "bold",
+                        fontWeight: "600",
                         fontSize: "14px",
                       }}
                     >
@@ -900,11 +1411,13 @@ export default function Finance() {
                     <div
                       style={{
                         color: c.muted,
-                        fontSize: "11px",
+                        fontSize: "12px",
                         marginTop: "2px",
+                        wordBreak: "break-word",
                       }}
                     >
-                      {t.account} • {new Date(t.date).toLocaleDateString()}{" "}
+                      {t.account} •{" "}
+                      {new Date(t.date).toLocaleDateString("ru-RU")}{" "}
                       {t.note && `• ${t.note}`}
                     </div>
                   </div>
@@ -913,17 +1426,23 @@ export default function Finance() {
                       display: "flex",
                       alignItems: "center",
                       gap: "10px",
+                      flexShrink: 0,
                     }}
                   >
                     <span
                       style={{
-                        color: t.type === "income" ? c.green : c.red,
-                        fontWeight: "bold",
+                        color:
+                          t.type === "income"
+                            ? c.green
+                            : t.type === "reserve"
+                              ? c.blue
+                              : c.text,
+                        fontWeight: "700",
                         fontSize: "14px",
                       }}
                     >
-                      {t.type === "income" ? "+" : "-"}
-                      {t.amount.toLocaleString()} ₸
+                      {t.type === "income" ? "+" : "−"}
+                      {toMoney(t.amount).toLocaleString()} ₸
                     </span>
                     <button
                       onClick={() => deleteTransaction(t.id)}
@@ -931,12 +1450,12 @@ export default function Finance() {
                         background: "none",
                         border: "none",
                         color: c.muted,
-                        fontSize: "16px",
-                        padding: 0,
+                        opacity: 0.5,
+                        fontSize: "14px",
                         cursor: "pointer",
                       }}
                     >
-                      ✖
+                      ✕
                     </button>
                   </div>
                 </div>

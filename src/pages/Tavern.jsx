@@ -4,6 +4,7 @@ import { db } from "../firebase";
 import { GameContext } from "../context/GameContext";
 import { motion } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
+import { Icon } from "../ui/Icons";
 
 export default function Tavern() {
   const [players, setPlayers] = useState([]);
@@ -12,16 +13,16 @@ export default function Tavern() {
 
   const isLight = theme === "light";
   const c = {
-    card: isLight ? "#ffffff" : "#12151c",
-    text: isLight ? "#0f172a" : "#fff",
-    muted: isLight ? "#64748b" : "#888",
-    border: isLight ? "#e2e8f0" : "#1f232b",
+    card: isLight ? "#FFFFFF" : "#14171D",
+    elevated: isLight ? "#F8FAFC" : "#1A1E26",
+    text: isLight ? "#0F172A" : "#F1F5F9",
+    muted: isLight ? "#64748B" : "#8B95A5",
+    border: isLight ? "#E2E8F0" : "#222631",
   };
 
   const fetchPlayers = useCallback(async () => {
     setLoading(true);
     try {
-      // Читаем только безопасную публичную коллекцию leaderboard (без чужих дневников и финансов!)
       const leaderboardRef = collection(db, "leaderboard");
       const q = query(leaderboardRef, limit(50));
       const querySnapshot = await getDocs(q);
@@ -57,22 +58,38 @@ export default function Tavern() {
     fetchPlayers();
   }, [fetchPlayers]);
 
+  const getRankBadgeStyle = (index) => {
+    if (index === 0)
+      return {
+        bg: "rgba(245, 158, 11, 0.15)",
+        border: "rgba(245, 158, 11, 0.45)",
+        color: "#F59E0B",
+      };
+    if (index === 1)
+      return {
+        bg: "rgba(148, 163, 184, 0.15)",
+        border: "rgba(148, 163, 184, 0.4)",
+        color: "#94A3B8",
+      };
+    if (index === 2)
+      return {
+        bg: "rgba(217, 119, 6, 0.12)",
+        border: "rgba(217, 119, 6, 0.35)",
+        color: "#D97706",
+      };
+    return { bg: c.elevated, border: c.border, color: c.muted };
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      style={{
-        padding: "10px",
-        maxWidth: "600px",
-        margin: "0 auto",
-        fontFamily: "sans-serif",
-      }}
+      style={{ padding: "10px", maxWidth: "640px", margin: "0 auto" }}
     >
       <TutorialBanner
         pageId="tavern"
-        icon="🍻"
-        title="Городская Таверна"
-        text="Здесь собираются лучшие герои. Смотри рейтинг, соревнуйся с друзьями и докажи, что у тебя самая сильная дисциплина!"
+        title="Глобальный рейтинг игроков"
+        text="Таблица лидеров формируется на основе открытых игровых метрик (Уровень, Опыт и Золото). Личные записи других игроков полностью изолированы."
       />
 
       <div
@@ -80,119 +97,183 @@ export default function Tavern() {
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          marginBottom: "20px",
-          padding: "0 5px",
+          background: c.card,
+          padding: "14px 16px",
+          borderRadius: "10px",
+          border: `1px solid ${c.border}`,
+          marginBottom: "12px",
         }}
       >
-        <h2 style={{ margin: 0, color: c.text, fontSize: "20px" }}>
-          🏆 Рейтинг Героев
-        </h2>
+        <div>
+          <div
+            style={{
+              fontSize: "10px",
+              color: c.muted,
+              fontWeight: "700",
+              textTransform: "uppercase",
+              letterSpacing: "0.08em",
+            }}
+          >
+            Топ-50 участников
+          </div>
+          <h3
+            style={{
+              margin: "2px 0 0 0",
+              color: c.text,
+              fontSize: "16px",
+              fontWeight: "800",
+            }}
+          >
+            Таблица лидеров
+          </h3>
+        </div>
+
         <button
           onClick={fetchPlayers}
-          title="Обновить рейтинг"
+          title="Обновить список"
           style={{
-            background: "none",
-            border: "none",
-            fontSize: "20px",
+            background: c.elevated,
+            border: `1px solid ${c.border}`,
+            color: c.text,
+            padding: "8px 12px",
+            borderRadius: "8px",
             cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: "6px",
+            fontSize: "12px",
+            fontWeight: "700",
           }}
         >
-          🔄
+          <Icon name="refresh" size={14} color={c.text} /> Обновить
         </button>
       </div>
 
       {loading ? (
-        <div style={{ textAlign: "center", color: c.muted, padding: "40px" }}>
-          Загрузка героев... ⏳
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div
+            className="skeleton-box"
+            style={{ height: "58px", width: "100%" }}
+          />
+          <div
+            className="skeleton-box"
+            style={{ height: "58px", width: "100%" }}
+          />
+          <div
+            className="skeleton-box"
+            style={{ height: "58px", width: "100%" }}
+          />
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
           {players.map((player, index) => {
-            let medal = "";
-            if (index === 0) medal = "🥇";
-            else if (index === 1) medal = "🥈";
-            else if (index === 2) medal = "🥉";
-            else
-              medal = (
-                <span
-                  style={{
-                    color: c.muted,
-                    fontSize: "14px",
-                    width: "20px",
-                    display: "inline-block",
-                    textAlign: "center",
-                  }}
-                >
-                  {index + 1}
-                </span>
-              );
-
+            const badge = getRankBadgeStyle(index);
             return (
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: index * 0.05 }}
+              <div
                 key={player.id}
                 style={{
                   display: "flex",
                   alignItems: "center",
                   background: c.card,
-                  padding: "15px",
-                  borderRadius: "16px",
-                  border: `1px solid ${c.border}`,
-                  boxShadow:
-                    index === 0 ? "0 4px 15px rgba(230,168,34,0.1)" : "none",
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  border:
+                    index === 0
+                      ? "1px solid rgba(245, 158, 11, 0.4)"
+                      : `1px solid ${c.border}`,
+                  gap: "12px",
                 }}
               >
                 <div
                   style={{
-                    fontSize: "24px",
-                    marginRight: "15px",
-                    minWidth: "30px",
+                    width: "32px",
+                    height: "32px",
+                    borderRadius: "7px",
+                    background: badge.bg,
+                    border: `1px solid ${badge.border}`,
+                    color: badge.color,
+                    fontSize: "12px",
+                    fontWeight: "800",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontFamily: "var(--font-mono)",
+                    flexShrink: 0,
                   }}
                 >
-                  {medal}
+                  #{index + 1}
                 </div>
 
-                <div style={{ flex: 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
                       color: c.text,
-                      fontWeight: "bold",
-                      fontSize: "16px",
-                      marginBottom: "4px",
+                      fontWeight: "700",
+                      fontSize: "14px",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                     }}
                   >
                     {player.name}
-                  </div>
-                  <div style={{ fontSize: "12px", color: c.muted }}>
-                    Золото: {player.gold} 🪙
-                  </div>
-                </div>
-
-                <div style={{ textAlign: "right" }}>
-                  <div
-                    style={{
-                      color: "#4c8bf5",
-                      fontWeight: "900",
-                      fontSize: "18px",
-                    }}
-                  >
-                    Lvl {player.level}
                   </div>
                   <div
                     style={{
                       fontSize: "11px",
                       color: c.muted,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                      marginTop: "2px",
+                    }}
+                  >
+                    <Icon name="coin" size={12} color="#F59E0B" /> {player.gold}{" "}
+                    золота
+                  </div>
+                </div>
+
+                <div style={{ textAlign: "right", flexShrink: 0 }}>
+                  <div
+                    style={{
+                      color: "#10B981",
+                      fontWeight: "800",
+                      fontSize: "14px",
+                      fontFamily: "var(--font-mono)",
+                    }}
+                  >
+                    LVL {player.level}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: "11px",
+                      color: c.muted,
+                      fontFamily: "var(--font-mono)",
                       marginTop: "2px",
                     }}
                   >
                     {player.xp} XP
                   </div>
                 </div>
-              </motion.div>
+              </div>
             );
           })}
+
+          {players.length === 0 && (
+            <div
+              style={{
+                textAlign: "center",
+                padding: "28px",
+                background: c.card,
+                borderRadius: "10px",
+                border: `1px dashed ${c.border}`,
+                color: c.muted,
+                fontSize: "13px",
+              }}
+            >
+              Список лидеров пока пуст. Выполни задачу, чтобы занять первое
+              место!
+            </div>
+          )}
         </div>
       )}
     </motion.div>
