@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, cleanIcon, cleanInt, cleanMoney, cleanText } from "./validation";
+import {
+  LIMITS,
+  cleanIcon,
+  cleanInt,
+  cleanMoney,
+  cleanText,
+} from "./validation";
 import { dayKey, dayKeyOfIso, shiftDays } from "./dates";
 
 describe("cleanText", () => {

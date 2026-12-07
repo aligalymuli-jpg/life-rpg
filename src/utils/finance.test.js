@@ -3,6 +3,8 @@ import {
   ACCOUNTS,
   MAX_ACCOUNTS,
   accountOf,
+  budgetStatus,
+  cleanBudgets,
   cleanAccounts,
   normalizeFinanceSettings,
   computeBalances,
@@ -12,7 +14,13 @@ import {
   sumByType,
 } from "./finance";
 
-const tx = (type, amount, account = "Каспи", date = "2026-12-05T10:00:00.000Z", category = "Еда") => ({
+const tx = (
+  type,
+  amount,
+  account = "Каспи",
+  date = "2026-12-05T10:00:00.000Z",
+  category = "Еда",
+) => ({
   type,
   amount,
   account,
@@ -35,7 +43,9 @@ describe("finance", () => {
       tx("release", 100),
       tx("income", 50, "Kaspi"),
     ];
-    const b = Object.fromEntries(computeBalances(list).map((a) => [a.name, a.sum]));
+    const b = Object.fromEntries(
+      computeBalances(list).map((a) => [a.name, a.sum]),
+    );
     expect(b["Каспи"]).toBe(549.5);
     expect(b["Другое"]).toBe(50);
   });
@@ -57,7 +67,9 @@ describe("finance", () => {
       tx("income", 2, "Каспи", new Date(2026, 10, 30, 23, 30).toISOString()),
       tx("income", 3, "Каспи", new Date(2025, 11, 10).toISOString()),
     ];
-    expect(filterByPeriod(list, "month", now).map((t) => t.amount)).toEqual([1]);
+    expect(filterByPeriod(list, "month", now).map((t) => t.amount)).toEqual([
+      1,
+    ]);
     expect(filterByPeriod(list, "all", now)).toHaveLength(3);
   });
 
@@ -77,21 +89,26 @@ describe("finance", () => {
 
 describe("свои счета и валюта", () => {
   it("cleanAccounts: уникальные имена, «Другое» в конце, лимит", () => {
-    expect(cleanAccounts([" Kaspi ", "kaspi", "", "Другое", "Наличные"])).toEqual([
-      "Kaspi",
-      "Наличные",
-      "Другое",
-    ]);
+    expect(
+      cleanAccounts([" Kaspi ", "kaspi", "", "Другое", "Наличные"]),
+    ).toEqual(["Kaspi", "Наличные", "Другое"]);
     const many = Array.from({ length: 20 }, (_, i) => `Счёт ${i}`);
     expect(cleanAccounts(many)).toHaveLength(MAX_ACCOUNTS);
     expect(cleanAccounts(["x".repeat(50)])[0]).toHaveLength(24);
   });
 
   it("normalizeFinanceSettings: значения по умолчанию и проверка валюты", () => {
-    expect(normalizeFinanceSettings(null)).toEqual({ accounts: ACCOUNTS, currency: "₸" });
-    expect(normalizeFinanceSettings({ accounts: ["Tinkoff"], currency: "₽" })).toEqual({
+    expect(normalizeFinanceSettings(null)).toEqual({
+      accounts: ACCOUNTS,
+      currency: "₸",
+      budgets: {},
+    });
+    expect(
+      normalizeFinanceSettings({ accounts: ["Tinkoff"], currency: "₽" }),
+    ).toEqual({
       accounts: ["Tinkoff", "Другое"],
       currency: "₽",
+      budgets: {},
     });
     expect(normalizeFinanceSettings({ currency: "BTC" }).currency).toBe("₸");
   });
@@ -107,5 +124,63 @@ describe("свои счета и валюта", () => {
       { name: "Tinkoff", sum: 100 },
       { name: "Другое", sum: -30 },
     ]);
+  });
+});
+
+describe("переводы и бюджеты", () => {
+  it("перевод уменьшает один счёт, увеличивает другой и не считается расходом", () => {
+    const list = [
+      tx("income", 1000, "Каспи"),
+      {
+        type: "transfer",
+        amount: 300,
+        account: "Каспи",
+        toAccount: "Наличными",
+        date: "2026-12-05T10:00:00.000Z",
+      },
+    ];
+    const b = Object.fromEntries(
+      computeBalances(list).map((a) => [a.name, a.sum]),
+    );
+    expect(b["Каспи"]).toBe(700);
+    expect(b["Наличными"]).toBe(300);
+    expect(sumByType(list, "expense")).toBe(0);
+    expect(expenseByCategory(list)).toEqual([]);
+  });
+
+  it("cleanBudgets оставляет только положительные лимиты", () => {
+    expect(
+      cleanBudgets({
+        Продукты: 50000,
+        Кафе: 0,
+        Такси: -5,
+        "": 10,
+        Связь: "3000",
+      }),
+    ).toEqual({
+      Продукты: 50000,
+      Связь: 3000,
+    });
+    expect(cleanBudgets(null)).toEqual({});
+    expect(cleanBudgets([1, 2])).toEqual({});
+  });
+
+  it("budgetStatus считает траты текущего месяца по категориям", () => {
+    const now = new Date("2026-12-20T12:00:00.000Z");
+    const list = [
+      tx("expense", 4000, "Каспи", "2026-12-05T10:00:00.000Z", "Продукты"),
+      tx("expense", 2000, "Каспи", "2026-12-06T10:00:00.000Z", "Продукты"),
+      tx("expense", 9000, "Каспи", "2026-11-06T10:00:00.000Z", "Продукты"),
+      tx("expense", 500, "Каспи", "2026-12-06T10:00:00.000Z", "Кафе"),
+    ];
+    const status = budgetStatus(list, { Продукты: 5000, Кафе: 1000 }, now);
+    expect(status[0]).toEqual({
+      category: "Продукты",
+      limit: 5000,
+      spent: 6000,
+      left: -1000,
+      percent: 120,
+    });
+    expect(status[1].percent).toBe(50);
   });
 });

@@ -17,10 +17,14 @@ const key = (n) => dayKey(shiftDays(NOW, n));
 
 describe("nextStreak", () => {
   it("тот же день — серия не меняется", () => {
-    expect(nextStreak({ streak: 4, lastActiveDate: key(0) }, NOW).streak).toBe(4);
+    expect(nextStreak({ streak: 4, lastActiveDate: key(0) }, NOW).streak).toBe(
+      4,
+    );
   });
   it("вчера — серия +1", () => {
-    expect(nextStreak({ streak: 4, lastActiveDate: key(-1) }, NOW).streak).toBe(5);
+    expect(nextStreak({ streak: 4, lastActiveDate: key(-1) }, NOW).streak).toBe(
+      5,
+    );
   });
   it("один пропуск прощается один раз", () => {
     const r = nextStreak({ streak: 4, lastActiveDate: key(-2) }, NOW);
@@ -28,7 +32,9 @@ describe("nextStreak", () => {
     expect(r.graceUsedDate).toBe(key(-1));
   });
   it("два пропуска — серия с нуля", () => {
-    expect(nextStreak({ streak: 9, lastActiveDate: key(-3) }, NOW).streak).toBe(1);
+    expect(nextStreak({ streak: 9, lastActiveDate: key(-3) }, NOW).streak).toBe(
+      1,
+    );
   });
   it("новый игрок начинает с 1", () => {
     expect(nextStreak({}, NOW).streak).toBe(1);
@@ -106,13 +112,21 @@ describe("applyReward / revertReward", () => {
   });
 
   it("Undo возвращает героя к исходному уровню, опыту и золоту", () => {
-    const { user: after, earnedXp, levelsGained } = applyReward(
+    const {
+      user: after,
+      earnedXp,
+      levelsGained,
+    } = applyReward(
       hero,
       {
         baseXp: 25,
         gold: 15,
         pillarDeltas: { physical: 4 },
-        extra: { legacyStatKey: "str", totalTasksDelta: 1, dailyRewardedDelta: 1 },
+        extra: {
+          legacyStatKey: "str",
+          totalTasksDelta: 1,
+          dailyRewardedDelta: 1,
+        },
       },
       NOW,
     );
@@ -139,7 +153,11 @@ describe("applyReward / revertReward", () => {
   });
 
   it("столпы не выходят за 0…100", () => {
-    const r = applyReward(hero, { pillarDeltas: { energy: 500, mental: -500 } }, NOW);
+    const r = applyReward(
+      hero,
+      { pillarDeltas: { energy: 500, mental: -500 } },
+      NOW,
+    );
     expect(r.user.pillars.energy).toBe(100);
     expect(r.user.pillars.mental).toBe(0);
   });

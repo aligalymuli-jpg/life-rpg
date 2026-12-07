@@ -55,6 +55,8 @@ export default function Login() {
   const [password, setPassword] = useState("");
 
   // Стейты интерактивного демо-стенда
+  // Демо свёрнуто: на первом экране только суть и форма входа.
+  const [showDemo, setShowDemo] = useState(false);
   const [demoTab, setDemoTab] = useState("pillars");
   const [demoTasks, setDemoTasks] = useState(INITIAL_DEMO_TASKS);
   const [demoAmount, setDemoAmount] = useState(1500);
@@ -190,15 +192,11 @@ export default function Login() {
           "Эта почта уже есть. Мы открыли «Войти» — нажмите кнопку ещё раз.",
         );
       } else if (error.code === "auth/operation-not-allowed") {
-        setErrorMsg(
-          "Вход по почте временно недоступен. Попробуйте Google.",
-        );
+        setErrorMsg("Вход по почте временно недоступен. Попробуйте Google.");
       } else if (error.code === "auth/invalid-email") {
         setErrorMsg("Проверьте адрес почты.");
       } else {
-        setErrorMsg(
-          `Не получилось войти (${error.code}). Проверьте интернет.`,
-        );
+        setErrorMsg(`Не получилось войти (${error.code}). Проверьте интернет.`);
       }
     }
   };
@@ -359,410 +357,432 @@ export default function Login() {
             </p>
           </div>
 
-          <div
+          <button
+            type="button"
+            onClick={() => setShowDemo((v) => !v)}
+            aria-expanded={showDemo}
             style={{
-              background: "#151921",
-              borderRadius: "24px",
-              padding: "22px 20px",
-              border: "1px solid rgba(255, 255, 255, 0.08)",
-              marginBottom: "18px",
+              background: "transparent",
+              border: "1px solid rgba(255, 255, 255, 0.1)",
+              color: "#CBD5E1",
+              borderRadius: "12px",
+              padding: "9px 14px",
+              fontSize: "13px",
+              fontWeight: 600,
+              cursor: "pointer",
+              marginBottom: "14px",
             }}
           >
+            {showDemo ? "▾ Скрыть пример" : "▸ Как это выглядит?"}
+          </button>
+          {showDemo && (
             <div
               style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: "14px",
-                flexWrap: "wrap",
-                gap: "8px",
+                background: "#151921",
+                borderRadius: "24px",
+                padding: "22px 20px",
+                border: "1px solid rgba(255, 255, 255, 0.08)",
+                marginBottom: "18px",
               }}
             >
-              <span
-                style={{
-                  fontSize: "12px",
-                  fontWeight: "700",
-                  color: "#F1F5F9",
-                }}
-              >
-                Попробуй — нажимай:
-              </span>
               <div
                 style={{
                   display: "flex",
-                  gap: "4px",
-                  background: "#0E1116",
-                  padding: "4px",
-                  borderRadius: "12px",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "14px",
+                  flexWrap: "wrap",
+                  gap: "8px",
                 }}
               >
-                {[
-                  { id: "pillars", label: "Задачи" },
-                  { id: "finance", label: "Деньги" },
-                  { id: "journal", label: "Отдых" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setDemoTab(t.id)}
-                    style={{
-                      padding: "6px 10px",
-                      borderRadius: "9px",
-                      border: "none",
-                      fontSize: "11px",
-                      fontWeight: "700",
-                      cursor: "pointer",
-                      background: demoTab === t.id ? "#1E2430" : "transparent",
-                      color: demoTab === t.id ? "#10B981" : "#8B95A5",
-                    }}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {demoTab === "pillars" && (
-              <div>
-                <div
+                <span
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(4, 1fr)",
-                    gap: "8px",
-                    marginBottom: "14px",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    color: "#F1F5F9",
                   }}
                 >
-                  <div
-                    style={{
-                      background: "#1E2430",
-                      padding: "10px",
-                      borderRadius: "14px",
-                    }}
-                  >
-                    <div style={{ fontSize: "10px", color: "#8B95A5" }}>
-                      Готовность
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "800",
-                        color: "#F1F5F9",
-                        marginTop: "2px",
-                      }}
-                    >
-                      {demoReadiness}%
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      background: "#1E2430",
-                      padding: "10px",
-                      borderRadius: "14px",
-                    }}
-                  >
-                    <div style={{ fontSize: "10px", color: "#10B981" }}>
-                      Физика
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "800",
-                        color: "#10B981",
-                        marginTop: "2px",
-                      }}
-                    >
-                      {phyVal}%
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      background: "#1E2430",
-                      padding: "10px",
-                      borderRadius: "14px",
-                    }}
-                  >
-                    <div style={{ fontSize: "10px", color: "#3B82F6" }}>
-                      Менталка
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "800",
-                        color: "#3B82F6",
-                        marginTop: "2px",
-                      }}
-                    >
-                      {mntVal}%
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      background: "#1E2430",
-                      padding: "10px",
-                      borderRadius: "14px",
-                    }}
-                  >
-                    <div style={{ fontSize: "10px", color: "#F59E0B" }}>
-                      Энергия
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "18px",
-                        fontWeight: "800",
-                        color: "#F59E0B",
-                        marginTop: "2px",
-                      }}
-                    >
-                      {nrgVal}%
-                    </div>
-                  </div>
-                </div>
-
+                  Попробуй — нажимай:
+                </span>
                 <div
                   style={{
                     display: "flex",
-                    flexDirection: "column",
-                    gap: "8px",
-                  }}
-                >
-                  {demoTasks.map((task) => (
-                    <div
-                      key={task.id}
-                      onClick={() => toggleDemoTask(task.id)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "12px",
-                        background: "#1E2430",
-                        padding: "12px 14px",
-                        borderRadius: "14px",
-                        cursor: "pointer",
-                        opacity: task.done ? 0.65 : 1,
-                        border: task.done
-                          ? "1px solid rgba(16, 185, 129, 0.35)"
-                          : "1px solid transparent",
-                      }}
-                    >
-                      <div
-                        style={{
-                          width: "22px",
-                          height: "22px",
-                          borderRadius: "7px",
-                          border: task.done
-                            ? "none"
-                            : `2px solid ${task.color}`,
-                          background: task.done ? "#10B981" : "transparent",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        {task.done && (
-                          <Icon name="check" size={13} color="#0E1116" />
-                        )}
-                      </div>
-                      <span
-                        style={{
-                          flex: 1,
-                          fontSize: "13px",
-                          fontWeight: "600",
-                          color: "#F1F5F9",
-                          textDecoration: task.done ? "line-through" : "none",
-                        }}
-                      >
-                        {task.title}
-                      </span>
-                      <span
-                        style={{
-                          fontSize: "11px",
-                          fontWeight: "700",
-                          color: task.color,
-                        }}
-                      >
-                        {task.done
-                          ? "Вернуть (Undo)"
-                          : `+${task.delta}% ${task.code}`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {demoTab === "finance" && (
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "6px",
-                    marginBottom: "10px",
-                    alignItems: "center",
-                  }}
-                >
-                  {[500, 1500, 3000, 5000].map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      onClick={() => setDemoAmount(v)}
-                      style={{
-                        flex: 1,
-                        padding: "8px",
-                        borderRadius: "10px",
-                        border: "none",
-                        background:
-                          demoAmount === v
-                            ? "rgba(16, 185, 129, 0.16)"
-                            : "#1E2430",
-                        color: demoAmount === v ? "#10B981" : "#F1F5F9",
-                        fontSize: "12px",
-                        fontWeight: "700",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {v.toLocaleString()} ₸
-                    </button>
-                  ))}
-                  {["Каспи", "Фридом"].map((acc) => (
-                    <button
-                      key={acc}
-                      type="button"
-                      onClick={() => setDemoAccount(acc)}
-                      style={{
-                        padding: "8px 12px",
-                        borderRadius: "10px",
-                        border: "none",
-                        background: demoAccount === acc ? "#F1F5F9" : "#1E2430",
-                        color: demoAccount === acc ? "#0E1116" : "#8B95A5",
-                        fontSize: "12px",
-                        fontWeight: "700",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {acc}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "8px",
-                    marginBottom: "12px",
+                    gap: "4px",
+                    background: "#0E1116",
+                    padding: "4px",
+                    borderRadius: "12px",
                   }}
                 >
                   {[
-                    "🛒 Продукты",
-                    "☕ Кафе и кофе",
-                    "🚕 Транспорт",
-                    "💻 Подписки",
-                  ].map((cat) => (
+                    { id: "pillars", label: "Задачи" },
+                    { id: "finance", label: "Деньги" },
+                    { id: "journal", label: "Отдых" },
+                  ].map((t) => (
                     <button
-                      key={cat}
+                      key={t.id}
                       type="button"
-                      onClick={() => addDemoExpense(cat)}
+                      onClick={() => setDemoTab(t.id)}
                       style={{
-                        padding: "10px 12px",
-                        borderRadius: "12px",
-                        border: "1px solid rgba(255,255,255,0.06)",
-                        background: "#1E2430",
-                        color: "#F1F5F9",
-                        fontSize: "12px",
-                        fontWeight: "600",
+                        padding: "6px 10px",
+                        borderRadius: "9px",
+                        border: "none",
+                        fontSize: "11px",
+                        fontWeight: "700",
                         cursor: "pointer",
-                        textAlign: "left",
+                        background:
+                          demoTab === t.id ? "#1E2430" : "transparent",
+                        color: demoTab === t.id ? "#10B981" : "#8B95A5",
                       }}
                     >
-                      {cat} → Записать
+                      {t.label}
                     </button>
                   ))}
                 </div>
+              </div>
 
+              {demoTab === "pillars" && (
+                <div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(4, 1fr)",
+                      gap: "8px",
+                      marginBottom: "14px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        background: "#1E2430",
+                        padding: "10px",
+                        borderRadius: "14px",
+                      }}
+                    >
+                      <div style={{ fontSize: "10px", color: "#8B95A5" }}>
+                        Готовность
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "18px",
+                          fontWeight: "800",
+                          color: "#F1F5F9",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {demoReadiness}%
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        background: "#1E2430",
+                        padding: "10px",
+                        borderRadius: "14px",
+                      }}
+                    >
+                      <div style={{ fontSize: "10px", color: "#10B981" }}>
+                        Физика
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "18px",
+                          fontWeight: "800",
+                          color: "#10B981",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {phyVal}%
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        background: "#1E2430",
+                        padding: "10px",
+                        borderRadius: "14px",
+                      }}
+                    >
+                      <div style={{ fontSize: "10px", color: "#3B82F6" }}>
+                        Менталка
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "18px",
+                          fontWeight: "800",
+                          color: "#3B82F6",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {mntVal}%
+                      </div>
+                    </div>
+                    <div
+                      style={{
+                        background: "#1E2430",
+                        padding: "10px",
+                        borderRadius: "14px",
+                      }}
+                    >
+                      <div style={{ fontSize: "10px", color: "#F59E0B" }}>
+                        Энергия
+                      </div>
+                      <div
+                        style={{
+                          fontSize: "18px",
+                          fontWeight: "800",
+                          color: "#F59E0B",
+                          marginTop: "2px",
+                        }}
+                      >
+                        {nrgVal}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "8px",
+                    }}
+                  >
+                    {demoTasks.map((task) => (
+                      <div
+                        key={task.id}
+                        onClick={() => toggleDemoTask(task.id)}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "12px",
+                          background: "#1E2430",
+                          padding: "12px 14px",
+                          borderRadius: "14px",
+                          cursor: "pointer",
+                          opacity: task.done ? 0.65 : 1,
+                          border: task.done
+                            ? "1px solid rgba(16, 185, 129, 0.35)"
+                            : "1px solid transparent",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: "22px",
+                            height: "22px",
+                            borderRadius: "7px",
+                            border: task.done
+                              ? "none"
+                              : `2px solid ${task.color}`,
+                            background: task.done ? "#10B981" : "transparent",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {task.done && (
+                            <Icon name="check" size={13} color="#0E1116" />
+                          )}
+                        </div>
+                        <span
+                          style={{
+                            flex: 1,
+                            fontSize: "13px",
+                            fontWeight: "600",
+                            color: "#F1F5F9",
+                            textDecoration: task.done ? "line-through" : "none",
+                          }}
+                        >
+                          {task.title}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: "11px",
+                            fontWeight: "700",
+                            color: task.color,
+                          }}
+                        >
+                          {task.done
+                            ? "Вернуть (Undo)"
+                            : `+${task.delta}% ${task.code}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {demoTab === "finance" && (
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "6px",
+                      marginBottom: "10px",
+                      alignItems: "center",
+                    }}
+                  >
+                    {[500, 1500, 3000, 5000].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setDemoAmount(v)}
+                        style={{
+                          flex: 1,
+                          padding: "8px",
+                          borderRadius: "10px",
+                          border: "none",
+                          background:
+                            demoAmount === v
+                              ? "rgba(16, 185, 129, 0.16)"
+                              : "#1E2430",
+                          color: demoAmount === v ? "#10B981" : "#F1F5F9",
+                          fontSize: "12px",
+                          fontWeight: "700",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {v.toLocaleString()} ₸
+                      </button>
+                    ))}
+                    {["Каспи", "Фридом"].map((acc) => (
+                      <button
+                        key={acc}
+                        type="button"
+                        onClick={() => setDemoAccount(acc)}
+                        style={{
+                          padding: "8px 12px",
+                          borderRadius: "10px",
+                          border: "none",
+                          background:
+                            demoAccount === acc ? "#F1F5F9" : "#1E2430",
+                          color: demoAccount === acc ? "#0E1116" : "#8B95A5",
+                          fontSize: "12px",
+                          fontWeight: "700",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {acc}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "1fr 1fr",
+                      gap: "8px",
+                      marginBottom: "12px",
+                    }}
+                  >
+                    {[
+                      "🛒 Продукты",
+                      "☕ Кафе и кофе",
+                      "🚕 Транспорт",
+                      "💻 Подписки",
+                    ].map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => addDemoExpense(cat)}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: "12px",
+                          border: "1px solid rgba(255,255,255,0.06)",
+                          background: "#1E2430",
+                          color: "#F1F5F9",
+                          fontSize: "12px",
+                          fontWeight: "600",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        {cat} → Записать
+                      </button>
+                    ))}
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "6px",
+                    }}
+                  >
+                    {demoExpenses.map((ex) => (
+                      <div
+                        key={ex.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          fontSize: "12px",
+                          background: "#0E1116",
+                          padding: "8px 12px",
+                          borderRadius: "10px",
+                        }}
+                      >
+                        <span style={{ color: "#F1F5F9" }}>
+                          {ex.cat}{" "}
+                          <span style={{ color: "#8B95A5" }}>({ex.acc})</span>
+                        </span>
+                        <strong style={{ color: "#FB7185" }}>
+                          −{ex.sum.toLocaleString()} ₸
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {demoTab === "journal" && (
                 <div
                   style={{
                     display: "flex",
                     flexDirection: "column",
-                    gap: "6px",
+                    gap: "10px",
+                    fontSize: "13px",
+                    color: "#8B95A5",
+                    lineHeight: "1.5",
                   }}
                 >
-                  {demoExpenses.map((ex) => (
-                    <div
-                      key={ex.id}
+                  <div
+                    style={{
+                      background: "#1E2430",
+                      padding: "12px 14px",
+                      borderRadius: "14px",
+                      color: "#F1F5F9",
+                    }}
+                  >
+                    <strong
                       style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "12px",
-                        background: "#0E1116",
-                        padding: "8px 12px",
-                        borderRadius: "10px",
+                        color: "#10B981",
+                        display: "block",
+                        marginBottom: "4px",
                       }}
                     >
-                      <span style={{ color: "#F1F5F9" }}>
-                        {ex.cat}{" "}
-                        <span style={{ color: "#8B95A5" }}>({ex.acc})</span>
-                      </span>
-                      <strong style={{ color: "#FB7185" }}>
-                        −{ex.sum.toLocaleString()} ₸
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {demoTab === "journal" && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "10px",
-                  fontSize: "13px",
-                  color: "#8B95A5",
-                  lineHeight: "1.5",
-                }}
-              >
-                <div
-                  style={{
-                    background: "#1E2430",
-                    padding: "12px 14px",
-                    borderRadius: "14px",
-                    color: "#F1F5F9",
-                  }}
-                >
-                  <strong
+                      Пропуск не сжигает серию
+                    </strong>
+                    Заболел или устал — бери паузу без чувства вины.
+                  </div>
+                  <div
                     style={{
-                      color: "#10B981",
-                      display: "block",
-                      marginBottom: "4px",
+                      background: "#1E2430",
+                      padding: "12px 14px",
+                      borderRadius: "14px",
+                      color: "#F1F5F9",
                     }}
                   >
-                    Пропуск не сжигает серию
-                  </strong>
-                  Заболел или устал — бери паузу без чувства вины.
+                    <strong
+                      style={{
+                        color: "#3B82F6",
+                        display: "block",
+                        marginBottom: "4px",
+                      }}
+                    >
+                      Записи и деньги видишь только ты
+                    </strong>
+                    Данные защищены правилами доступа Firebase.
+                  </div>
                 </div>
-                <div
-                  style={{
-                    background: "#1E2430",
-                    padding: "12px 14px",
-                    borderRadius: "14px",
-                    color: "#F1F5F9",
-                  }}
-                >
-                  <strong
-                    style={{
-                      color: "#3B82F6",
-                      display: "block",
-                      marginBottom: "4px",
-                    }}
-                  >
-                    Записи и деньги видишь только ты
-                  </strong>
-                  Данные защищены правилами доступа Firebase.
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* ПРАВАЯ КОЛОНКА: ТЕРМИНАЛ АВТОРИЗАЦИИ */}
@@ -852,7 +872,8 @@ export default function Login() {
                 }}
               >
                 💡 Для Google откройте ссылку в браузере:{" "}
-                <strong>«⋯» → «Открыть в браузере»</strong>. Или войдите по почте.
+                <strong>«⋯» → «Открыть в браузере»</strong>. Или войдите по
+                почте.
               </div>
             )}
 
@@ -1071,7 +1092,9 @@ export default function Login() {
 
                 <input
                   type="password"
-                  autoComplete={isRegistering ? "new-password" : "current-password"}
+                  autoComplete={
+                    isRegistering ? "new-password" : "current-password"
+                  }
                   placeholder="Пароль (от 6 символов)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -1143,7 +1166,8 @@ export default function Login() {
                   margin: "0 0 8px 0",
                 }}
               >
-                Входя, вы принимаете правила сервиса. Ваши записи видите только вы.
+                Входя, вы принимаете правила сервиса. Ваши записи видите только
+                вы.
               </p>
               <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
                 <button

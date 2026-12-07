@@ -13,11 +13,16 @@ const Login = lazy(() => import("./pages/Login"));
 function PageFallback() {
   return (
     <div style={{ maxWidth: "580px", margin: "0 auto", padding: "8px 18px" }}>
-      <div className="skeleton-box" style={{ height: "120px", borderRadius: "22px" }} />
+      <div
+        className="skeleton-box"
+        style={{ height: "120px", borderRadius: "22px" }}
+      />
     </div>
   );
 }
 import LevelUpModal from "./ui/LevelUpModal";
+import WelcomeBack from "./ui/WelcomeBack";
+import { NAVIGATE_EVENT } from "./utils/focus";
 import { Icon } from "./ui/Icons";
 import { motion, AnimatePresence } from "framer-motion";
 import { auth } from "./firebase";
@@ -36,6 +41,15 @@ function GameInterface() {
   const { user, showLevelModal, setShowLevelModal, theme, toggleTheme } =
     useContext(GameContext);
 
+  // Переходы между разделами по событию (например, «Фокус» из задачи).
+  useEffect(() => {
+    const onNavigate = (e) => {
+      if (NAV_ITEMS.some((n) => n.id === e.detail)) setActiveTab(e.detail);
+    };
+    window.addEventListener(NAVIGATE_EVENT, onNavigate);
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+  }, []);
+
   const handleLogout = () => {
     if (window.confirm("Выйти из аккаунта на этом устройстве?")) signOut(auth);
   };
@@ -47,7 +61,9 @@ function GameInterface() {
       (el.tagName === "TEXTAREA" ||
         el.tagName === "SELECT" ||
         (el.tagName === "INPUT" &&
-          !["checkbox", "radio", "button", "submit", "range"].includes(el.type)));
+          !["checkbox", "radio", "button", "submit", "range"].includes(
+            el.type,
+          )));
     const onFocusIn = (e) => {
       if (isTextField(e.target)) document.body.classList.add("kb-open");
     };
@@ -141,6 +157,7 @@ function GameInterface() {
         level={user.level}
         onClose={() => setShowLevelModal(false)}
       />
+      <WelcomeBack onStart={() => setActiveTab("tasks")} />
 
       {/* НАВИГАЦИЯ ДЛЯ ПК */}
       <nav className="desktop-nav">
@@ -442,7 +459,11 @@ export default function App() {
 
   if (!currentUser)
     return (
-      <Suspense fallback={<div style={{ background: "#0E1116", minHeight: "100dvh" }} />}>
+      <Suspense
+        fallback={
+          <div style={{ background: "#0E1116", minHeight: "100dvh" }} />
+        }
+      >
         <Login />
       </Suspense>
     );

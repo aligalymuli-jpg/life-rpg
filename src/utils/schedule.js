@@ -22,7 +22,11 @@ export function repeatOf(habit) {
 // Приводит дни недели к отсортированному списку уникальных чисел 0…6.
 export function cleanDays(days) {
   const list = Array.isArray(days) ? days : [];
-  return [...new Set(list.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+  return [
+    ...new Set(
+      list.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6),
+    ),
+  ].sort();
 }
 
 export function isScheduledOn(habit, date = new Date()) {

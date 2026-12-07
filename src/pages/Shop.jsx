@@ -4,6 +4,7 @@ import { LIMITS } from "../utils/validation";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
+import { SHOP_ITEMS as REWARD_TEMPLATES } from "../data/constants";
 
 export default function Shop() {
   const {
@@ -230,6 +231,38 @@ export default function Shop() {
                   <div
                     style={{
                       display: "flex",
+                      gap: "6px",
+                      flexWrap: "wrap",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    {REWARD_TEMPLATES.map((t) => (
+                      <button
+                        type="button"
+                        key={t.id}
+                        onClick={() => {
+                          setNewIcon(t.icon);
+                          setNewTitle(t.title);
+                          setNewDesc(t.desc);
+                          setNewPrice(t.price);
+                        }}
+                        style={{
+                          background: c.elevated,
+                          border: `1px solid ${c.border}`,
+                          color: c.text,
+                          borderRadius: "999px",
+                          padding: "5px 10px",
+                          fontSize: "12px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        {t.icon} {t.title}
+                      </button>
+                    ))}
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
                       gap: "8px",
                       marginBottom: "10px",
                     }}
@@ -358,6 +391,46 @@ export default function Shop() {
               )}
             </AnimatePresence>
 
+            {shopItems.length === 0 && !isAdding && (
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "24px 16px",
+                  background: c.card,
+                  borderRadius: "12px",
+                  border: `1px dashed ${c.border}`,
+                  color: c.muted,
+                  fontSize: "13px",
+                  marginBottom: "10px",
+                }}
+              >
+                Придумай, чем порадовать себя за золото.
+                <div style={{ marginTop: "12px" }}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      [...REWARD_TEMPLATES]
+                        .reverse()
+                        .forEach((t) =>
+                          addShopItem(t.title, t.desc, t.price, t.icon),
+                        )
+                    }
+                    style={{
+                      background: "rgba(245, 158, 11, 0.14)",
+                      color: c.amber,
+                      border: "none",
+                      borderRadius: "10px",
+                      padding: "9px 14px",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Добавить готовые награды
+                  </button>
+                </div>
+              </div>
+            )}
             <div
               style={{
                 display: "grid",

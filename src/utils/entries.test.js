@@ -20,7 +20,11 @@ describe("Хранение записей по месяцам", () => {
       { date: "2026-12-03T10:00:00.000Z", text: "без id" },
       { id: 5, text: "без даты", extra: undefined },
     ]);
-    expect(Object.keys(groups).sort()).toEqual(["2026-11", "2026-12", "no-date"]);
+    expect(Object.keys(groups).sort()).toEqual([
+      "2026-11",
+      "2026-12",
+      "no-date",
+    ]);
     const all = Object.values(groups).flatMap((g) => Object.values(g));
     expect(all).toHaveLength(5);
     expect(new Set(all.map((e) => String(e.id))).size).toBe(5);
@@ -30,7 +34,12 @@ describe("Хранение записей по месяцам", () => {
   it("собирает записи из месяцев, новые сверху", () => {
     const list = flattenMonthDocs([
       { entries: { 1: { id: 1, date: "2026-11-01" } } },
-      { entries: { 3: { id: 3, date: "2026-12-05" }, 2: { id: 2, date: "2026-12-01" } } },
+      {
+        entries: {
+          3: { id: 3, date: "2026-12-05" },
+          2: { id: 2, date: "2026-12-01" },
+        },
+      },
     ]);
     expect(list.map((e) => e.id)).toEqual([3, 2, 1]);
   });

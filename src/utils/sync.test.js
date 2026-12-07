@@ -21,12 +21,16 @@ describe("Синхронизация по полям", () => {
       lastSynced,
     );
     expect(Object.keys(changes)).toEqual(["habits"]);
-    expect(snapshot.habits).toBe(stableStringify([{ id: 1, isCompleted: true }]));
+    expect(snapshot.habits).toBe(
+      stableStringify([{ id: 1, isCompleted: true }]),
+    );
   });
 
   it("эхо собственного сохранения с сервера не применяется повторно", () => {
     const lastSynced = { habits: stableStringify([{ id: 1 }]) };
-    expect(diffIncoming({ habits: [{ id: 1 }] }, lastSynced, ["habits"])).toEqual({});
+    expect(
+      diffIncoming({ habits: [{ id: 1 }] }, lastSynced, ["habits"]),
+    ).toEqual({});
   });
 
   it("изменение с другого устройства применяется только в своём поле", () => {

@@ -27,7 +27,8 @@ export function cleanText(value, max = LIMITS.title) {
 
 // Деньги: число с 2 знаками, не меньше 0 и не больше max. Мусор → 0.
 export function cleanMoney(value, max = LIMITS.money) {
-  const n = typeof value === "string" ? Number(value.replace(",", ".")) : Number(value);
+  const n =
+    typeof value === "string" ? Number(value.replace(",", ".")) : Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.round(Math.min(n, max) * 100) / 100;
 }
@@ -41,6 +42,8 @@ export function cleanInt(value, min, max, fallback = min) {
 
 // Одна иконка-эмодзи: первые символы (с учётом суррогатных пар).
 export function cleanIcon(value, fallback) {
-  const chars = Array.from(String(value || "").trim()).slice(0, 2).join("");
+  const chars = Array.from(String(value || "").trim())
+    .slice(0, 2)
+    .join("");
   return chars || fallback;
 }

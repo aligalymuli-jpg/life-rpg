@@ -23,7 +23,9 @@ describe("schedule", () => {
     const weekdays = { repeat: "weekdays", days: [1, 2, 3, 4, 5] };
     expect(isScheduledOn(weekdays, MONDAY)).toBe(true);
     expect(isScheduledOn(weekdays, SATURDAY)).toBe(false);
-    expect(isScheduledOn({ repeat: "weekdays", days: [] }, SATURDAY)).toBe(true);
+    expect(isScheduledOn({ repeat: "weekdays", days: [] }, SATURDAY)).toBe(
+      true,
+    );
   });
 
   it("cleanDays убирает мусор и повторы", () => {
@@ -44,14 +46,20 @@ describe("schedule", () => {
       { id: 3, isCompleted: true, lastReward: { xp: 10 } },
     ]);
     expect(next.map((h) => h.id)).toEqual([2, 3]);
-    expect(next.every((h) => !h.isCompleted && h.lastReward === null)).toBe(true);
+    expect(next.every((h) => !h.isCompleted && h.lastReward === null)).toBe(
+      true,
+    );
   });
 
   it("подписи расписания", () => {
     expect(scheduleLabel({})).toBe("");
     expect(scheduleLabel({ repeat: "once" })).toBe("Разово");
-    expect(scheduleLabel({ repeat: "weekdays", days: [1, 2, 3, 4, 5] })).toBe("Будни");
-    expect(scheduleLabel({ repeat: "weekdays", days: [0, 6] })).toBe("Выходные");
+    expect(scheduleLabel({ repeat: "weekdays", days: [1, 2, 3, 4, 5] })).toBe(
+      "Будни",
+    );
+    expect(scheduleLabel({ repeat: "weekdays", days: [0, 6] })).toBe(
+      "Выходные",
+    );
     expect(scheduleLabel({ repeat: "weekdays", days: [3, 1] })).toBe("Пн Ср");
   });
 });

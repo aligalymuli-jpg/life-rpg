@@ -8,20 +8,21 @@ import {
 } from "react";
 import {
   collection,
+  deleteDoc,
   deleteField,
   doc,
   FieldPath,
+  getDocs,
   onSnapshot,
   runTransaction,
   setDoc,
   updateDoc,
 } from "firebase/firestore";
 import { db, auth } from "../firebase";
+import { deleteUser, signOut } from "firebase/auth";
+import { isFriendCode, MAX_FRIENDS, normalizePrefs } from "../utils/prefs";
 import { playSound } from "../utils/sounds";
-import {
-  SHOP_ITEMS as INITIAL_SHOP,
-  TASK_DIFFICULTIES,
-} from "../data/constants";
+import { TASK_DIFFICULTIES } from "../data/constants";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
   applyReward,
@@ -49,6 +50,7 @@ import {
   FALLBACK_ACCOUNT,
   MAX_ACCOUNTS,
   cleanAccounts,
+  cleanBudgets,
   computeBalances,
   normalizeFinanceSettings,
 } from "../utils/finance";
@@ -158,7 +160,7 @@ const normalizeField = (field, value) => {
     case "skills":
       return value || [];
     case "shopItems":
-      return value || INITIAL_SHOP;
+      return value || [];
     case "boss":
       return value || DEFAULT_BOSS;
     case "tutorials":
@@ -167,6 +169,8 @@ const normalizeField = (field, value) => {
       return value || {};
     case "financeSettings":
       return normalizeFinanceSettings(value);
+    case "prefs":
+      return normalizePrefs(value);
     case "fcmToken":
       return value || "";
     default:
@@ -217,6 +221,13 @@ export const GameProvider = ({ children, uid }) => {
   const [financeSettings, setFinanceSettings] = useState(() =>
     normalizeFinanceSettings(null),
   );
+  const [prefs, setPrefs] = useState(() => normalizePrefs(null));
+  // «С возвращением»: сколько дней пользователь не открывал приложение.
+  const [welcomeBack, setWelcomeBack] = useState(null);
+  const deletingRef = useRef(false);
+  useEffect(() => {
+    deletingRef.current = false;
+  }, [uid]);
   const [fcmToken, setFcmToken] = useState("");
 
   const [loadingCloud, setLoadingCloud] = useState(true);
@@ -290,6 +301,7 @@ export const GameProvider = ({ children, uid }) => {
       tutorials: setTutorials,
       financialGoals: setFinancialGoals,
       financeSettings: setFinanceSettings,
+      prefs: setPrefs,
       fcmToken: setFcmToken,
     }),
     [],
@@ -497,6 +509,12 @@ export const GameProvider = ({ children, uid }) => {
       const lastReset = latestRef.current.user?.lastResetDate || todayStr;
 
       if (lastReset !== todayStr) {
+        const lastDate = parseDayKey(lastReset);
+        const todayDate = parseDayKey(todayStr);
+        if (lastDate && todayDate) {
+          const away = Math.round((todayDate - lastDate) / 86400000);
+          if (away >= 3) setWelcomeBack({ days: away });
+        }
         // Оценку дня считаем по свежим задачам до сброса (не внутри setState:
         // функции-обновители React может вызвать дважды).
         // В оценку дня идут только задачи, запланированные на тот день.
@@ -542,7 +560,8 @@ export const GameProvider = ({ children, uid }) => {
   // === 3. СОХРАНЕНИЕ ТОЛЬКО ИЗМЕНЁННЫХ ПОЛЕЙ (DEBOUNCE 1 СЕК) ===
   // Сохраняем не весь документ, а только поля, которые изменились на ЭТОМ устройстве.
   saveNowRef.current = () => {
-    if (loadingCloud || !user || !uid || !canWrite) return;
+    if (loadingCloud || !user || !uid || !canWrite || deletingRef.current)
+      return;
 
     // В публичный рейтинг уходит только имя (без почты): displayName,
     // ник из регистрации или нейтральное «Герой».
@@ -570,6 +589,7 @@ export const GameProvider = ({ children, uid }) => {
         tutorials,
         financialGoals,
         financeSettings,
+        prefs,
       },
       lastSyncedRef.current,
     );
@@ -626,6 +646,7 @@ export const GameProvider = ({ children, uid }) => {
     tutorials,
     financialGoals,
     financeSettings,
+    prefs,
     fcmToken,
     uid,
     loadingCloud,
@@ -1117,6 +1138,135 @@ export const GameProvider = ({ children, uid }) => {
     setFinanceSettings((prev) => ({ ...prev, currency }));
   };
 
+  // Бюджет категории на месяц; 0 или пусто — убрать бюджет.
+  const setBudget = (category, limit) => {
+    const key = cleanText(category, LIMITS.title);
+    if (!key) return false;
+    const amount = cleanMoney(limit);
+    setFinanceSettings((prev) => {
+      const next = { ...prev.budgets };
+      if (amount > 0) next[key] = amount;
+      else delete next[key];
+      return { ...prev, budgets: cleanBudgets(next) };
+    });
+    return true;
+  };
+
+  // Перевод между своими счетами: одна запись, в доходы и расходы не входит.
+  const addTransfer = (fromAccount, toAccount, amount, note = "") => {
+    const cleanAmount = cleanMoney(amount);
+    const from = validAccount(fromAccount);
+    const to = validAccount(toAccount);
+    if (cleanAmount <= 0) return false;
+    if (from === to) {
+      notify("Выберите два разных счёта", "warning");
+      return false;
+    }
+    playSound("coin");
+    putEntry("transactions", {
+      id: makeId(),
+      type: "transfer",
+      amount: cleanAmount,
+      category: "Перевод",
+      note: cleanText(note, LIMITS.note),
+      account: from,
+      toAccount: to,
+      date: new Date().toISOString(),
+    });
+    return true;
+  };
+
+  // === НАСТРОЙКИ ИНТЕРФЕЙСА И ДРУЗЬЯ ===
+  const setSimpleMode = (on) =>
+    setPrefs((prev) => ({ ...prev, simpleMode: Boolean(on) }));
+
+  const addFriend = (code) => {
+    const clean = String(code ?? "").trim();
+    if (!isFriendCode(clean)) {
+      notify("Код друга не похож на настоящий", "warning");
+      return false;
+    }
+    if (clean === uid) {
+      notify("Это ваш собственный код", "warning");
+      return false;
+    }
+    if (prefs.friends.includes(clean)) {
+      notify("Этот друг уже добавлен", "info");
+      return false;
+    }
+    if (prefs.friends.length >= MAX_FRIENDS) {
+      notify(`Не больше ${MAX_FRIENDS} друзей`, "warning");
+      return false;
+    }
+    setPrefs((prev) =>
+      normalizePrefs({ ...prev, friends: [...prev.friends, clean] }),
+    );
+    return true;
+  };
+
+  const removeFriend = (code) =>
+    setPrefs((prev) => ({
+      ...prev,
+      friends: prev.friends.filter((f) => f !== code),
+    }));
+
+  // === МОИ ДАННЫЕ: ЭКСПОРТ И УДАЛЕНИЕ ===
+  const exportData = () => ({
+    exportedAt: new Date().toISOString(),
+    app: "LifeRPG",
+    user,
+    habits,
+    skills,
+    history,
+    inventory,
+    shopItems,
+    boss,
+    financialGoals,
+    financeSettings,
+    prefs,
+    transactions,
+    journal,
+  });
+
+  // Удаляет все данные и сам аккаунт. Firebase требует недавний вход:
+  // если вход был давно, просим войти заново и ничего не трогаем.
+  const deleteAccount = async () => {
+    const current = auth.currentUser;
+    if (!current || !uid) return { ok: false, reason: "no-user" };
+    const lastSignIn = Date.parse(current.metadata?.lastSignInTime || "");
+    if (
+      !Number.isFinite(lastSignIn) ||
+      Date.now() - lastSignIn > 5 * 60 * 1000
+    ) {
+      return { ok: false, reason: "requires-recent-login" };
+    }
+    deletingRef.current = true;
+    setCanWrite(false);
+    try {
+      for (const name of ENTRY_COLLECTIONS) {
+        const snap = await getDocs(collection(db, "users", uid, name));
+        await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+      }
+      await deleteDoc(doc(db, "leaderboard", uid)).catch(() => {});
+      await deleteDoc(doc(db, "users", uid));
+      localStorage.removeItem("rpg_custom_name");
+      await deleteUser(current);
+      return { ok: true };
+    } catch (error) {
+      console.error("Удаление аккаунта:", error?.code || error);
+      // Часть данных могла уже удалиться: не сохраняем старое состояние
+      // обратно в облако, а выходим. После входа удаление можно повторить.
+      await signOut(auth).catch(() => {});
+      return {
+        ok: false,
+        reason:
+          error?.code === "auth/requires-recent-login"
+            ? "requires-recent-login"
+            : "failed",
+      };
+    }
+  };
+
   const addTransaction = (
     type,
     amount,
@@ -1312,7 +1462,7 @@ export const GameProvider = ({ children, uid }) => {
   const updateTransaction = (id, changes = {}) => {
     const tx = transactions.find((t) => String(t.id) === String(id));
     if (!tx) return false;
-    const linked = tx.type === "reserve" || tx.type === "release";
+    const linked = ["reserve", "release", "transfer"].includes(tx.type);
     let next = { ...tx, note: cleanText(changes.note, LIMITS.note) };
     if (!linked) {
       const amount = cleanMoney(changes.amount);
@@ -1391,6 +1541,17 @@ export const GameProvider = ({ children, uid }) => {
         addAccount,
         removeAccount,
         setCurrency,
+        setBudget,
+        addTransfer,
+        prefs,
+        setSimpleMode,
+        addFriend,
+        removeFriend,
+        myFriendCode: uid,
+        welcomeBack,
+        dismissWelcomeBack: () => setWelcomeBack(null),
+        exportData,
+        deleteAccount,
         showLevelModal,
         setShowLevelModal,
         theme,

@@ -1,5 +1,13 @@
 import { useState, useEffect, useContext, useCallback } from "react";
-import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+} from "firebase/firestore";
 import { db } from "../firebase";
 import { GameContext } from "../context/GameContext";
 import { motion } from "framer-motion";
@@ -10,7 +18,12 @@ export default function Tavern() {
   const [players, setPlayers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
-  const { theme } = useContext(GameContext);
+  const { theme, prefs, addFriend, removeFriend, myFriendCode, notify } =
+    useContext(GameContext);
+  // «Друзья» — по умолчанию: соревноваться интереснее со знакомыми.
+  const [scope, setScope] = useState("friends");
+  const [friendCode, setFriendCode] = useState("");
+  const friendsKey = (prefs?.friends || []).join(",");
 
   const isLight = theme === "light";
   const c = {
@@ -25,14 +38,27 @@ export default function Tavern() {
     setLoading(true);
     setLoadError("");
     try {
-      const leaderboardRef = collection(db, "leaderboard");
-      // Топ-50 по уровню выбирает сервер: раньше приходили случайные 50 карточек,
-      // и при большом числе игроков лидеры могли не попасть в список.
-      const q = query(leaderboardRef, orderBy("level", "desc"), limit(50));
-      const querySnapshot = await getDocs(q);
+      let docs;
+      if (scope === "friends") {
+        // Свои и друзей карточки по коду (id документа рейтинга).
+        const ids = [
+          myFriendCode,
+          ...(friendsKey ? friendsKey.split(",") : []),
+        ];
+        const snaps = await Promise.all(
+          ids.filter(Boolean).map((id) => getDoc(doc(db, "leaderboard", id))),
+        );
+        docs = snaps.filter((s) => s.exists());
+      } else {
+        const leaderboardRef = collection(db, "leaderboard");
+        // Топ-50 по уровню выбирает сервер: раньше приходили случайные 50 карточек,
+        // и при большом числе игроков лидеры могли не попасть в список.
+        const q = query(leaderboardRef, orderBy("level", "desc"), limit(50));
+        docs = (await getDocs(q)).docs;
+      }
 
       let fetchedPlayers = [];
-      querySnapshot.forEach((docSnap) => {
+      docs.forEach((docSnap) => {
         const data = docSnap.data();
         if (data.name) {
           fetchedPlayers.push({
@@ -59,7 +85,24 @@ export default function Tavern() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [scope, friendsKey, myFriendCode]);
+
+  const handleAddFriend = (e) => {
+    e.preventDefault();
+    if (addFriend(friendCode)) {
+      setFriendCode("");
+      setScope("friends");
+    }
+  };
+
+  const copyMyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(myFriendCode);
+      notify("Код скопирован — отправьте его другу", "info");
+    } catch {
+      window.prompt("Скопируйте свой код:", myFriendCode);
+    }
+  };
 
   useEffect(() => {
     fetchPlayers();
@@ -120,7 +163,7 @@ export default function Tavern() {
               letterSpacing: "0.08em",
             }}
           >
-            Топ-50
+            {scope === "friends" ? "Вы и друзья" : "Топ-50"}
           </div>
           <h3
             style={{
@@ -154,6 +197,127 @@ export default function Tavern() {
           <Icon name="refresh" size={14} color={c.text} /> Обновить
         </button>
       </div>
+
+      <div
+        style={{
+          display: "flex",
+          gap: "6px",
+          background: c.card,
+          padding: "5px",
+          borderRadius: "12px",
+          border: `1px solid ${c.border}`,
+          marginBottom: "10px",
+        }}
+      >
+        {[
+          { id: "friends", label: `Друзья (${prefs?.friends?.length || 0})` },
+          { id: "all", label: "Все" },
+        ].map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            aria-pressed={scope === s.id}
+            onClick={() => setScope(s.id)}
+            style={{
+              flex: 1,
+              padding: "9px",
+              borderRadius: "9px",
+              border: "none",
+              cursor: "pointer",
+              fontSize: "13px",
+              fontWeight: 700,
+              background: scope === s.id ? c.elevated : "transparent",
+              color: scope === s.id ? c.text : c.muted,
+            }}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
+      {scope === "friends" && (
+        <div
+          style={{
+            background: c.card,
+            border: `1px solid ${c.border}`,
+            borderRadius: "10px",
+            padding: "12px 14px",
+            marginBottom: "10px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              fontSize: "12px",
+              color: c.muted,
+            }}
+          >
+            <span>Дайте другу свой код, а его код добавьте сюда.</span>
+            <button
+              type="button"
+              onClick={copyMyCode}
+              style={{
+                background: c.elevated,
+                border: `1px solid ${c.border}`,
+                color: c.text,
+                padding: "7px 10px",
+                borderRadius: "8px",
+                cursor: "pointer",
+                fontSize: "12px",
+                fontWeight: 700,
+                flexShrink: 0,
+              }}
+            >
+              Мой код
+            </button>
+          </div>
+          <form
+            onSubmit={handleAddFriend}
+            style={{ display: "flex", gap: "8px" }}
+          >
+            <input
+              type="text"
+              aria-label="Код друга"
+              placeholder="Код друга"
+              value={friendCode}
+              onChange={(e) => setFriendCode(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                background: c.elevated,
+                border: `1px solid ${c.border}`,
+                color: c.text,
+                borderRadius: "8px",
+                padding: "9px 12px",
+                fontSize: "13px",
+                outline: "none",
+              }}
+            />
+            <button
+              type="submit"
+              style={{
+                background: "#10B981",
+                color: "#0E1116",
+                border: "none",
+                borderRadius: "8px",
+                padding: "0 14px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Добавить
+            </button>
+          </form>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -222,6 +386,12 @@ export default function Tavern() {
                     }}
                   >
                     {player.name}
+                    {player.id === myFriendCode && (
+                      <span style={{ color: "#10B981", fontSize: "11px" }}>
+                        {" "}
+                        · вы
+                      </span>
+                    )}
                   </div>
                   <div
                     style={{
@@ -245,6 +415,7 @@ export default function Tavern() {
                       fontWeight: "800",
                       fontSize: "14px",
                       fontFamily: "var(--font-mono)",
+                      whiteSpace: "nowrap",
                     }}
                   >
                     LVL {player.level}
@@ -260,6 +431,29 @@ export default function Tavern() {
                     {player.xp} XP
                   </div>
                 </div>
+                {scope === "friends" && player.id !== myFriendCode && (
+                  <button
+                    type="button"
+                    aria-label={`Убрать из друзей: ${player.name}`}
+                    title="Убрать из друзей"
+                    onClick={() => {
+                      if (window.confirm(`Убрать ${player.name} из друзей?`)) {
+                        removeFriend(player.id);
+                      }
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      color: c.muted,
+                      cursor: "pointer",
+                      fontSize: "13px",
+                      opacity: 0.6,
+                      padding: "4px",
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
             );
           })}
@@ -294,7 +488,9 @@ export default function Tavern() {
                 fontSize: "13px",
               }}
             >
-              Пока пусто. Выполни задачу — и ты первый!
+              {scope === "friends"
+                ? "Выполни задачу — и появишься здесь. Добавь друзей по коду."
+                : "Пока пусто. Выполни задачу — и ты первый!"}
             </div>
           )}
         </div>

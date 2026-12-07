@@ -2,6 +2,7 @@ import { useState, useContext, useMemo, useEffect } from "react";
 import { GameContext, toMoney } from "../context/GameContext";
 import {
   ACCOUNT_NAME_MAX,
+  budgetStatus,
   CURRENCIES,
   FALLBACK_ACCOUNT,
   MAX_ACCOUNTS,
@@ -74,6 +75,9 @@ export default function Finance() {
     addAccount,
     removeAccount,
     setCurrency,
+    setBudget,
+    addTransfer,
+    notify,
     theme,
   } = useContext(GameContext);
   const { accounts, currency: cur } = financeSettings;
@@ -88,6 +92,15 @@ export default function Finance() {
     ? accountChoice
     : accounts[0];
   const [note, setNote] = useState("");
+  const [toChoice, setToAccount] = useState(null);
+  const toAccount =
+    accounts.includes(toChoice) && toChoice !== account
+      ? toChoice
+      : accounts.find((a) => a !== account) || accounts[0];
+  const [budgetCategory, setBudgetCategory] = useState(
+    CATEGORIES.expense[0].id,
+  );
+  const [budgetLimit, setBudgetLimit] = useState("");
   const [justSaved, setJustSaved] = useState("");
   const [historyLimit, setHistoryLimit] = useState(20);
   useEffect(() => {
@@ -128,10 +141,35 @@ export default function Finance() {
   const triggerSave = (chosenCategory) => {
     const cleanAmt = cleanMoney(amount);
     if (cleanAmt <= 0) return;
+    if (type === "transfer") {
+      if (!addTransfer(account, toAccount, cleanAmt, note)) return;
+      setAmount("");
+      setNote("");
+      setJustSaved(
+        `↔ ${cleanAmt.toLocaleString()} ${cur} • ${account} → ${toAccount}`,
+      );
+      return;
+    }
     const finalCat = chosenCategory || category;
     if (!addTransaction(type, cleanAmt, finalCat, note, account)) return;
     setAmount("");
     setNote("");
+    // Предупреждение о бюджете категории.
+    const limit = financeSettings.budgets?.[finalCat];
+    if (type === "expense" && limit) {
+      const before =
+        budgetStatus(transactions, { [finalCat]: limit })[0]?.spent || 0;
+      const spent = toMoney(before + cleanAmt);
+      const percent = Math.round((spent / limit) * 100);
+      if (percent >= 100) {
+        notify(
+          `Бюджет «${finalCat}» превышен: ${spent.toLocaleString()} из ${limit.toLocaleString()} ${cur}`,
+          "warning",
+        );
+      } else if (percent >= 80) {
+        notify(`Бюджет «${finalCat}»: уже ${percent}%`, "info");
+      }
+    }
     setJustSaved(
       `${type === "income" ? "+" : "−"}${cleanAmt.toLocaleString()} ${cur} • ${finalCat} (${account})`,
     );
@@ -267,6 +305,8 @@ export default function Finance() {
     { name: "Расход", value: totalExpense, fill: c.red },
     { name: "В копилки", value: totalReservedPeriod, fill: c.blue },
   ];
+
+  const budgets = budgetStatus(transactions, financeSettings.budgets);
 
   const handleAddAccount = (e) => {
     e.preventDefault();
@@ -517,6 +557,26 @@ export default function Finance() {
                 >
                   Доход (+)
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setType("transfer")}
+                  style={{
+                    flex: 1,
+                    padding: "10px",
+                    borderRadius: "11px",
+                    border: "none",
+                    cursor: "pointer",
+                    background:
+                      type === "transfer"
+                        ? "rgba(59, 130, 246, 0.16)"
+                        : "transparent",
+                    color: type === "transfer" ? c.blue : c.muted,
+                    fontWeight: "700",
+                    fontSize: "13px",
+                  }}
+                >
+                  Перевод ↔
+                </button>
               </div>
 
               <input
@@ -630,73 +690,131 @@ export default function Finance() {
                 })}
               </div>
 
-              {/* Заголовок категорий */}
-              <div
-                style={{
-                  fontSize: "12px",
-                  color: c.muted,
-                  fontWeight: "600",
-                  marginBottom: "10px",
-                  textAlign: "center",
-                }}
-              >
-                {toMoney(amount) > 0 ? "Тап — сохранить" : "Категория"}
-              </div>
+              {type === "transfer" && (
+                <>
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      color: c.muted,
+                      fontWeight: "600",
+                      marginBottom: "8px",
+                      textAlign: "center",
+                    }}
+                  >
+                    ↓ Куда
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      gap: "6px",
+                      flexWrap: "wrap",
+                      justifyContent: "center",
+                      marginBottom: "16px",
+                    }}
+                  >
+                    {accounts
+                      .filter((acc) => acc !== account)
+                      .map((acc) => {
+                        const active = toAccount === acc;
+                        return (
+                          <button
+                            type="button"
+                            key={acc}
+                            onClick={() => setToAccount(acc)}
+                            style={{
+                              flex: "1 1 auto",
+                              minWidth: "78px",
+                              padding: "9px 10px",
+                              borderRadius: "12px",
+                              cursor: "pointer",
+                              fontSize: "12px",
+                              fontWeight: "600",
+                              background: active
+                                ? "rgba(59, 130, 246, 0.14)"
+                                : c.softBg,
+                              color: active ? c.blue : c.muted,
+                              border: `1px solid ${active ? c.blue : "transparent"}`,
+                            }}
+                          >
+                            {acc}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </>
+              )}
 
-              {/* ИСПРАВЛЕННАЯ СЕТКА КАТЕГОРИЙ: minmax(0, 1fr) + перенос длинных слов */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: "8px",
-                  marginBottom: "16px",
-                  width: "100%",
-                }}
-              >
-                {CATEGORIES[type].map((cat) => {
-                  const selected = category === cat.id;
-                  return (
-                    <button
-                      type="button"
-                      key={cat.id}
-                      onClick={() => handleCategoryTileClick(cat.id)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        padding: "12px 10px",
-                        minWidth: 0,
-                        width: "100%",
-                        boxSizing: "border-box",
-                        borderRadius: "15px",
-                        cursor: "pointer",
-                        textAlign: "left",
-                        background: c.softBg,
-                        border: `1.5px solid ${
-                          selected ? c.green : "transparent"
-                        }`,
-                        color: c.text,
-                        fontSize: "12.5px",
-                        fontWeight: "600",
-                        lineHeight: "1.25",
-                      }}
-                    >
-                      <span style={{ fontSize: "17px", flexShrink: 0 }}>
-                        {cat.icon}
-                      </span>
-                      <span
-                        style={{
-                          minWidth: 0,
-                          overflowWrap: "break-word",
-                          wordBreak: "break-word",
-                        }}
-                      >
-                        {cat.id}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              {type !== "transfer" && (
+                <>
+                  {/* Заголовок категорий */}
+                  <div
+                    style={{
+                      fontSize: "12px",
+                      color: c.muted,
+                      fontWeight: "600",
+                      marginBottom: "10px",
+                      textAlign: "center",
+                    }}
+                  >
+                    {toMoney(amount) > 0 ? "Тап — сохранить" : "Категория"}
+                  </div>
+
+                  {/* ИСПРАВЛЕННАЯ СЕТКА КАТЕГОРИЙ: minmax(0, 1fr) + перенос длинных слов */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                      gap: "8px",
+                      marginBottom: "16px",
+                      width: "100%",
+                    }}
+                  >
+                    {CATEGORIES[type].map((cat) => {
+                      const selected = category === cat.id;
+                      return (
+                        <button
+                          type="button"
+                          key={cat.id}
+                          onClick={() => handleCategoryTileClick(cat.id)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "8px",
+                            padding: "12px 10px",
+                            minWidth: 0,
+                            width: "100%",
+                            boxSizing: "border-box",
+                            borderRadius: "15px",
+                            cursor: "pointer",
+                            textAlign: "left",
+                            background: c.softBg,
+                            border: `1.5px solid ${
+                              selected ? c.green : "transparent"
+                            }`,
+                            color: c.text,
+                            fontSize: "12.5px",
+                            fontWeight: "600",
+                            lineHeight: "1.25",
+                          }}
+                        >
+                          <span style={{ fontSize: "17px", flexShrink: 0 }}>
+                            {cat.icon}
+                          </span>
+                          <span
+                            style={{
+                              minWidth: 0,
+                              overflowWrap: "break-word",
+                              wordBreak: "break-word",
+                            }}
+                          >
+                            {cat.id}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
 
               <input
                 type="text"
@@ -742,7 +860,9 @@ export default function Finance() {
                   cursor: "pointer",
                 }}
               >
-                Сохранить ({category})
+                {type === "transfer"
+                  ? `Перевести: ${account} → ${toAccount}`
+                  : `Сохранить (${category})`}
               </button>
             </form>
           </motion.div>
@@ -1654,6 +1774,168 @@ ${saved.toLocaleString()} ${cur} вернутся на счёт «${depositAccou
 
             <div
               style={{
+                background: c.card,
+                padding: "18px 16px",
+                borderRadius: "22px",
+                border: `1px solid ${c.border}`,
+                marginBottom: "18px",
+              }}
+            >
+              <div
+                style={{
+                  fontSize: "14px",
+                  fontWeight: "700",
+                  color: c.text,
+                  marginBottom: "12px",
+                }}
+              >
+                Бюджеты на месяц
+              </div>
+              {budgets.length === 0 && (
+                <div
+                  style={{
+                    color: c.muted,
+                    fontSize: "12px",
+                    marginBottom: "12px",
+                  }}
+                >
+                  Задай лимит на категорию — предупредим на 80% и при
+                  превышении.
+                </div>
+              )}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                  marginBottom: "14px",
+                }}
+              >
+                {budgets.map((b) => {
+                  const color =
+                    b.percent >= 100
+                      ? c.red
+                      : b.percent >= 80
+                        ? c.amber
+                        : c.green;
+                  return (
+                    <div key={b.category}>
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          fontSize: "12px",
+                          marginBottom: "6px",
+                        }}
+                      >
+                        <span style={{ color: c.text, fontWeight: 600 }}>
+                          {b.category}
+                        </span>
+                        <span
+                          style={{
+                            color,
+                            fontWeight: 700,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {b.spent.toLocaleString()} /{" "}
+                          {b.limit.toLocaleString()} {cur}
+                          <button
+                            type="button"
+                            aria-label={`Убрать бюджет ${b.category}`}
+                            title="Убрать бюджет"
+                            onClick={() => setBudget(b.category, 0)}
+                            style={{
+                              ...iconBtn,
+                              fontSize: "11px",
+                              marginLeft: "4px",
+                            }}
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: "6px",
+                          background: c.softBg,
+                          borderRadius: "999px",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.min(100, b.percent)}%`,
+                            height: "100%",
+                            background: color,
+                            borderRadius: "999px",
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (cleanMoney(budgetLimit) <= 0) return;
+                  if (setBudget(budgetCategory, budgetLimit))
+                    setBudgetLimit("");
+                }}
+                style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}
+              >
+                <select
+                  aria-label="Категория бюджета"
+                  value={budgetCategory}
+                  onChange={(e) => setBudgetCategory(e.target.value)}
+                  style={{
+                    ...inputStyle,
+                    flex: "2 1 140px",
+                    padding: "10px 12px",
+                  }}
+                >
+                  {CATEGORIES.expense.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.icon} {cat.id}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  aria-label="Лимит в месяц"
+                  inputMode="decimal"
+                  min="1"
+                  max={LIMITS.money}
+                  placeholder={`Лимит ${cur}`}
+                  value={budgetLimit}
+                  onChange={(e) => setBudgetLimit(e.target.value)}
+                  style={{
+                    ...inputStyle,
+                    flex: "1 1 90px",
+                    padding: "10px 12px",
+                  }}
+                />
+                <button
+                  type="submit"
+                  style={{
+                    background: c.green,
+                    color: "#0E1116",
+                    border: "none",
+                    borderRadius: "12px",
+                    padding: "0 16px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  Задать
+                </button>
+              </form>
+            </div>
+
+            <div
+              style={{
                 margin: "0 0 10px 4px",
                 color: c.muted,
                 fontSize: "13px",
@@ -1680,10 +1962,11 @@ ${saved.toLocaleString()} ${cur} вернутся на счёт «${depositAccou
                       gap: "8px",
                     }}
                   >
-                    {t.type === "reserve" || t.type === "release" ? (
+                    {["reserve", "release", "transfer"].includes(t.type) ? (
                       <div style={{ color: c.muted, fontSize: "12px" }}>
                         {t.category} · {toMoney(t.amount).toLocaleString()}{" "}
-                        {cur}. У перевода в копилку меняется только заметка.
+                        {cur}. У перевода меняется только заметка — чтобы не
+                        разъехались счета.
                       </div>
                     ) : (
                       <>
@@ -1867,8 +2150,10 @@ ${saved.toLocaleString()} ${cur} вернутся на счёт «${depositAccou
                           wordBreak: "break-word",
                         }}
                       >
-                        {t.account} •{" "}
-                        {new Date(t.date).toLocaleDateString("ru-RU")}{" "}
+                        {t.type === "transfer"
+                          ? `${t.account} → ${t.toAccount}`
+                          : t.account}{" "}
+                        • {new Date(t.date).toLocaleDateString("ru-RU")}{" "}
                         {t.note && `• ${t.note}`}
                       </div>
                     </div>
@@ -1885,16 +2170,18 @@ ${saved.toLocaleString()} ${cur} вернутся на счёт «${depositAccou
                           color:
                             t.type === "income" || t.type === "release"
                               ? c.green
-                              : t.type === "reserve"
+                              : t.type === "reserve" || t.type === "transfer"
                                 ? c.blue
                                 : c.text,
                           fontWeight: "700",
                           fontSize: "14px",
                         }}
                       >
-                        {t.type === "income" || t.type === "release"
-                          ? "+"
-                          : "−"}
+                        {t.type === "transfer"
+                          ? "↔ "
+                          : t.type === "income" || t.type === "release"
+                            ? "+"
+                            : "−"}
                         {toMoney(t.amount).toLocaleString()} {cur}
                       </span>
                       <button

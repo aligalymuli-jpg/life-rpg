@@ -6,6 +6,9 @@ import "react-calendar/dist/Calendar.css";
 import { ACHIEVEMENTS, PILLARS } from "../data/constants";
 import Avatar from "../components/Avatar";
 import TutorialBanner from "../ui/TutorialBanner";
+import WeeklyReview from "../ui/WeeklyReview";
+import SettingsPanel from "../ui/SettingsPanel";
+import { PROFILE_TAB_KEY } from "../utils/focus";
 import { Icon } from "../ui/Icons";
 import { motion, AnimatePresence } from "framer-motion";
 
@@ -15,7 +18,12 @@ import Arena from "./Arena";
 
 export default function Dashboard() {
   const { user, history, claimDailyRecovery, theme } = useContext(GameContext);
-  const [activeTab, setActiveTab] = useState("achievements");
+  // Переход «Фокус» из задачи открывает сразу вкладку таймера.
+  const [activeTab, setActiveTab] = useState(() => {
+    const requested = sessionStorage.getItem(PROFILE_TAB_KEY);
+    sessionStorage.removeItem(PROFILE_TAB_KEY);
+    return requested || "achievements";
+  });
 
   const isLight = theme === "light";
   const c = {
@@ -105,6 +113,8 @@ export default function Dashboard() {
         xpMultiplier={xpMultiplier}
         theme={theme}
       />
+
+      <WeeklyReview />
 
       {/* 2. ТРИ СТОЛПА СОСТОЯНИЯ + ЧЕКИН СНА */}
       <div
@@ -527,6 +537,8 @@ export default function Dashboard() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <SettingsPanel />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { BAD_HABITS, PILLARS, TASK_DIFFICULTIES } from "../data/constants";
 import { motion, AnimatePresence } from "framer-motion";
 import TutorialBanner from "../ui/TutorialBanner";
 import { Icon } from "../ui/Icons";
+import { startFocusOnTask } from "../utils/focus";
 import {
   WEEKDAYS,
   cleanDays,
@@ -29,8 +30,12 @@ export default function NewTasks() {
     deleteHabit,
     applyPenalty,
     theme,
-    boss,
+    boss: rawBoss,
+    prefs,
   } = useContext(GameContext);
+  // Спокойный режим: без «Рубежа» и блока «Что забрало силы?».
+  const simpleMode = Boolean(prefs?.simpleMode);
+  const boss = simpleMode ? null : rawBoss;
 
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [newTaskPillar, setNewTaskPillar] = useState("physical");
@@ -564,6 +569,14 @@ export default function NewTasks() {
                 </div>
 
                 <button
+                  onClick={() => startFocusOnTask(task.id)}
+                  title="25 минут фокуса на задаче"
+                  aria-label={`Фокус: ${task.title}`}
+                  style={smallBtn}
+                >
+                  ⏱
+                </button>
+                <button
                   onClick={() => openEditForm(task)}
                   title="Изменить задачу"
                   aria-label={`Изменить: ${task.title}`}
@@ -788,134 +801,139 @@ export default function NewTasks() {
       )}
 
       {/* 5. ОТТОК ЭНЕРГИИ (МЯГКИЙ РАСКРЫВАЮЩИЙСЯ БЛОК БЕЗ ВИЗУАЛЬНОГО ДАВЛЕНИЯ) */}
-      <div
-        style={{
-          background: c.card,
-          borderRadius: "20px",
-          padding: "16px 18px",
-          border: `1px solid ${c.border}`,
-        }}
-      >
+      {!simpleMode && (
         <div
-          onClick={() => setShowDrainSection(!showDrainSection)}
           style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            cursor: "pointer",
+            background: c.card,
+            borderRadius: "20px",
+            padding: "16px 18px",
+            border: `1px solid ${c.border}`,
           }}
         >
-          <div>
-            <div
-              style={{
-                color: c.text,
-                fontSize: "13px",
-                fontWeight: "700",
-              }}
-            >
-              Что забрало силы?
-            </div>
-            <div style={{ fontSize: "12px", color: c.muted, marginTop: "2px" }}>
-              Энергия{" "}
-              <strong
-                style={{
-                  color: (user?.pillars?.energy ?? 80) < 30 ? c.coral : c.amber,
-                }}
-              >
-                {user?.pillars?.energy ?? user?.hp ?? 80}%
-              </strong>
-            </div>
-          </div>
-          <span
+          <div
+            onClick={() => setShowDrainSection(!showDrainSection)}
             style={{
-              fontSize: "12px",
-              color: c.muted,
-              fontWeight: "600",
-              background: c.softBg,
-              padding: "6px 12px",
-              borderRadius: "999px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              cursor: "pointer",
             }}
           >
-            {showDrainSection ? "Скрыть" : "Отметить"}
-          </span>
-        </div>
-
-        <AnimatePresence>
-          {showDrainSection && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              style={{ overflow: "hidden" }}
-            >
+            <div>
               <div
                 style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "8px",
-                  marginTop: "14px",
+                  color: c.text,
+                  fontSize: "13px",
+                  fontWeight: "700",
                 }}
               >
-                {BAD_HABITS.map((bad) => (
-                  <button
-                    key={bad.id}
-                    onClick={() => applyPenalty(bad.damage, bad)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      background: c.softBg,
-                      border: "none",
-                      borderRadius: "14px",
-                      padding: "12px",
-                      cursor: "pointer",
-                      textAlign: "left",
-                      color: c.text,
-                      gap: "8px",
-                    }}
-                  >
-                    <div
+                Что забрало силы?
+              </div>
+              <div
+                style={{ fontSize: "12px", color: c.muted, marginTop: "2px" }}
+              >
+                Энергия{" "}
+                <strong
+                  style={{
+                    color:
+                      (user?.pillars?.energy ?? 80) < 30 ? c.coral : c.amber,
+                  }}
+                >
+                  {user?.pillars?.energy ?? user?.hp ?? 80}%
+                </strong>
+              </div>
+            </div>
+            <span
+              style={{
+                fontSize: "12px",
+                color: c.muted,
+                fontWeight: "600",
+                background: c.softBg,
+                padding: "6px 12px",
+                borderRadius: "999px",
+              }}
+            >
+              {showDrainSection ? "Скрыть" : "Отметить"}
+            </span>
+          </div>
+
+          <AnimatePresence>
+            {showDrainSection && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                style={{ overflow: "hidden" }}
+              >
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "8px",
+                    marginTop: "14px",
+                  }}
+                >
+                  {BAD_HABITS.map((bad) => (
+                    <button
+                      key={bad.id}
+                      onClick={() => applyPenalty(bad.damage, bad)}
                       style={{
                         display: "flex",
                         alignItems: "center",
+                        justifyContent: "space-between",
+                        background: c.softBg,
+                        border: "none",
+                        borderRadius: "14px",
+                        padding: "12px",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        color: c.text,
                         gap: "8px",
-                        minWidth: 0,
                       }}
                     >
-                      <span style={{ fontSize: "16px", flexShrink: 0 }}>
-                        {bad.icon}
-                      </span>
-                      <span
+                      <div
                         style={{
-                          fontSize: "12px",
-                          fontWeight: "600",
-                          color: c.text,
-                          lineHeight: "1.25",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          minWidth: 0,
                         }}
                       >
-                        {bad.title}
+                        <span style={{ fontSize: "16px", flexShrink: 0 }}>
+                          {bad.icon}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: "12px",
+                            fontWeight: "600",
+                            color: c.text,
+                            lineHeight: "1.25",
+                          }}
+                        >
+                          {bad.title}
+                        </span>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          color: c.coral,
+                          fontWeight: "700",
+                          background: "rgba(251, 113, 133, 0.14)",
+                          padding: "3px 8px",
+                          borderRadius: "999px",
+                          flexShrink: 0,
+                        }}
+                      >
+                        −{bad.damage}%
                       </span>
-                    </div>
-                    <span
-                      style={{
-                        fontSize: "11px",
-                        color: c.coral,
-                        fontWeight: "700",
-                        background: "rgba(251, 113, 133, 0.14)",
-                        padding: "3px 8px",
-                        borderRadius: "999px",
-                        flexShrink: 0,
-                      }}
-                    >
-                      −{bad.damage}%
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
 
       {/* 6. МОДАЛЬНОЕ ОКНО СОЗДАНИЯ ЗАДАЧИ (СТОЛП + ВЕС СЛОЖНОСТИ) */}
       <AnimatePresence>

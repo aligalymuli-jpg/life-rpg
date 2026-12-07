@@ -1,5 +1,6 @@
 import { useState, useEffect, useContext, useRef } from "react";
 import { GameContext } from "../context/GameContext";
+import { isScheduledOn } from "../utils/schedule";
 
 const DURATION = { work: 25 * 60, rest: 5 * 60 };
 const STORAGE_KEY = "rpg_arena_timer";
@@ -18,11 +19,19 @@ function loadTimer() {
 }
 
 export default function Arena() {
-  const { giveReward, notify, theme } = useContext(GameContext);
+  const { giveReward, notify, theme, habits, completeHabit } =
+    useContext(GameContext);
 
   const [timer, setTimer] = useState(loadTimer);
   const [now, setNow] = useState(() => Date.now());
-  const { mode, endAt, pausedLeft } = timer;
+  const { mode, endAt, pausedLeft, taskId, doneTaskId } = timer;
+  const todayTasks = (habits || []).filter(
+    (h) => !h.isCompleted && isScheduledOn(h),
+  );
+  const focusTask = (habits || []).find((h) => String(h.id) === taskId);
+  const doneTask = (habits || []).find(
+    (h) => String(h.id) === doneTaskId && !h.isCompleted,
+  );
   const isActive = endAt != null;
   const timeLeft = isActive
     ? Math.max(0, Math.ceil((endAt - now) / 1000))
@@ -70,10 +79,22 @@ export default function Arena() {
         "Сессия фокуса завершена! Награда: +50 XP и +20 золота. Время 5-минутного отдыха.",
         "success",
       );
-      setTimer({ mode: "rest", endAt: null, pausedLeft: DURATION.rest });
+      setTimer((prev) => ({
+        mode: "rest",
+        endAt: null,
+        pausedLeft: DURATION.rest,
+        taskId: prev.taskId,
+        doneTaskId: prev.taskId,
+      }));
     } else {
       say("Перерыв окончен. Готов к новому циклу фокуса!", "info");
-      setTimer({ mode: "work", endAt: null, pausedLeft: DURATION.work });
+      setTimer((prev) => ({
+        mode: "work",
+        endAt: null,
+        pausedLeft: DURATION.work,
+        taskId: prev.taskId,
+        doneTaskId: prev.doneTaskId,
+      }));
     }
   }, [isActive, timeLeft, mode, endAt]);
 
@@ -95,7 +116,12 @@ export default function Arena() {
     setTimer({ mode: "work", endAt: null, pausedLeft: DURATION.work });
 
   const switchMode = (newMode) =>
-    setTimer({ mode: newMode, endAt: null, pausedLeft: DURATION[newMode] });
+    setTimer((prev) => ({
+      mode: newMode,
+      endAt: null,
+      pausedLeft: DURATION[newMode],
+      taskId: prev.taskId,
+    }));
 
   const minutes = Math.floor(timeLeft / 60)
     .toString()
@@ -184,6 +210,77 @@ export default function Arena() {
           </button>
         </div>
 
+        {doneTask && (
+          <button
+            type="button"
+            onClick={() => {
+              completeHabit(doneTask.id);
+              setTimer((prev) => ({ ...prev, doneTaskId: null, taskId: null }));
+            }}
+            style={{
+              display: "block",
+              width: "100%",
+              maxWidth: "320px",
+              margin: "0 auto 16px",
+              padding: "12px",
+              borderRadius: "8px",
+              border: "none",
+              background: "#10B981",
+              color: "#0D0F12",
+              fontWeight: 800,
+              fontSize: "13px",
+              cursor: "pointer",
+            }}
+          >
+            ✓ Отметить «{doneTask.title}» выполненной
+          </button>
+        )}
+
+        {isActive
+          ? focusTask && (
+              <div
+                style={{
+                  color: c.text,
+                  fontSize: "14px",
+                  fontWeight: 700,
+                  marginBottom: "16px",
+                }}
+              >
+                Фокус на: {focusTask.title}
+              </div>
+            )
+          : todayTasks.length > 0 && (
+              <select
+                aria-label="Задача для фокуса"
+                value={taskId && focusTask ? taskId : ""}
+                onChange={(e) =>
+                  setTimer((prev) => ({
+                    ...prev,
+                    taskId: e.target.value || null,
+                  }))
+                }
+                style={{
+                  display: "block",
+                  width: "100%",
+                  maxWidth: "320px",
+                  margin: "0 auto 16px",
+                  background: c.elevated,
+                  color: c.text,
+                  border: `1px solid ${c.border}`,
+                  borderRadius: "8px",
+                  padding: "9px 10px",
+                  fontSize: "13px",
+                }}
+              >
+                <option value="">Без задачи</option>
+                {todayTasks.map((t) => (
+                  <option key={t.id} value={String(t.id)}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            )}
+
         {/* Кольцо таймера */}
         <div
           style={{
@@ -240,6 +337,7 @@ export default function Arena() {
                 color: c.text,
                 fontFamily: "var(--font-mono)",
                 letterSpacing: "-0.03em",
+                whiteSpace: "nowrap",
               }}
             >
               {minutes}:{seconds}
