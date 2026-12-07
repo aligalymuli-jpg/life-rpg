@@ -59,7 +59,12 @@ export default function Avatar({
             <img
               src={heroImg}
               alt="Герой"
-              style={{ width: "54px", height: "54px", objectFit: "contain" }}
+              style={{
+                width: "54px",
+                height: "54px",
+                objectFit: "contain",
+                imageRendering: "pixelated",
+              }}
             />
           </div>
 

@@ -23,6 +23,7 @@
 | `src/data/constants.js` | Столпы, сложности задач, достижения, магазин |
 | `firestore.rules` | Правила доступа к базе |
 | `scripts/make_icon.py` | Генератор пиксельной иконки: `python scripts/make_icon.py public` |
+| `scripts/make_hero.py` | Пиксельный герой в профиле: `python scripts/make_hero.py src/assets/hero.png` |
 | `functions/` | Утренние push-уведомления (нужен тариф Blaze, сейчас не задеплоено) |
 
 ## Данные в Firestore

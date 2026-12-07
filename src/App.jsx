@@ -82,7 +82,9 @@ function GameInterface() {
           padding: 6px 0; border-radius: 14px; flex: 1; transition: all 0.2s ease;
         }
         .mobile-btn.active { color: ${c.text}; font-weight: 700; }
-        @media (max-width: 768px) {
+        /* Меню для ПК занимает ~880px: до 960px показываем мобильную навигацию,
+           иначе на планшетах и узких окнах страница уезжает вбок. */
+        @media (max-width: 960px) {
           .desktop-nav { display: none; }
           .mobile-header { display: flex; }
           .mobile-nav { display: flex; }
