@@ -84,15 +84,14 @@ export default function NewTasks() {
     >
       <TutorialBanner
         pageId="tasks"
-        title="План на день и честный прогресс"
-        text="Награды начисляются за первые 6 ключевых задач в сутки. Если отметил задачу случайно — нажми на галочку выполненной задачи еще раз для отмены (Undo)."
+        text="Тап по задаче — готово, ещё тап — отмена. Награды — за первые 6 задач в день."
       />
 
       {/* 1. ВЕРХНИЙ БЛОК: ДНЕВНАЯ НОРМА + ИНДЕКС СОПРОТИВЛЕНИЯ (БОСС) */}
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: boss ? "1fr 1fr" : "1fr",
+          gridTemplateColumns: boss ? "repeat(2, minmax(0, 1fr))" : "1fr",
           gap: "12px",
           marginBottom: "22px",
         }}
@@ -125,7 +124,7 @@ export default function NewTasks() {
                   fontWeight: "600",
                 }}
               >
-                Выполнение плана
+                План
               </div>
               <div
                 style={{
@@ -158,7 +157,7 @@ export default function NewTasks() {
                   fontWeight: "600",
                 }}
               >
-                Лимит XP: {rewardedToday}/{DAILY_REWARD_CAP}
+                Награды {rewardedToday}/{DAILY_REWARD_CAP}
               </div>
             </div>
           </div>
@@ -206,7 +205,7 @@ export default function NewTasks() {
                 marginBottom: "12px",
               }}
             >
-              <div>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <div
                   style={{
                     color: c.amber,
@@ -229,7 +228,7 @@ export default function NewTasks() {
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
-                    maxWidth: "135px",
+                    maxWidth: "100%",
                   }}
                 >
                   {boss.name}
@@ -240,6 +239,8 @@ export default function NewTasks() {
                   fontSize: "12px",
                   fontWeight: "700",
                   color: c.amber,
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
                 }}
               >
                 {boss.hp} ед.
@@ -286,7 +287,7 @@ export default function NewTasks() {
             fontWeight: "700",
           }}
         >
-          Активные задачи ({activeTasks.length})
+          Задачи{activeTasks.length > 0 ? ` · ${activeTasks.length}` : ""}
         </span>
         <button
           onClick={() => setShowAddForm(true)}
@@ -304,7 +305,7 @@ export default function NewTasks() {
             gap: "6px",
           }}
         >
-          <Icon name="plus" size={15} color="#0E1116" /> Добавить задачу
+          <Icon name="plus" size={15} color="#0E1116" /> Задача
         </button>
       </div>
 
@@ -333,7 +334,7 @@ export default function NewTasks() {
                 fontWeight: "600",
               }}
             >
-              ✨ Все задачи на сегодня закрыты. Отличная работа!
+              ✨ Всё сделано. Отличный день!
             </motion.div>
           )}
           {activeTasks.length === 0 && totalTasks === 0 && (
@@ -351,8 +352,25 @@ export default function NewTasks() {
                 lineHeight: "1.5",
               }}
             >
-              План на сегодня чист. Добавь до 6 приоритетных шагов, чтобы
-              двигаться вперед в комфортном темпе.
+              Начни с одного маленького шага
+              <div style={{ marginTop: "12px" }}>
+                <button
+                  type="button"
+                  onClick={() => setShowAddForm(true)}
+                  style={{
+                    background: "rgba(16, 185, 129, 0.14)",
+                    color: c.success,
+                    border: "none",
+                    borderRadius: "12px",
+                    padding: "9px 16px",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  + Добавить задачу
+                </button>
+              </div>
             </motion.div>
           )}
 
@@ -383,6 +401,7 @@ export default function NewTasks() {
                 <button
                   onClick={() => completeHabit(task.id)}
                   title="Отметить выполненным"
+                  aria-label={`Выполнить: ${task.title}`}
                   style={{
                     width: "26px",
                     height: "26px",
@@ -427,33 +446,24 @@ export default function NewTasks() {
                     <span
                       style={{ color: pillarData.color, fontWeight: "700" }}
                     >
-                      {pillarData.label}
+                      {pillarData.short}
                     </span>
-                    <span>•</span>
+                    <span>·</span>
                     <span>
-                      {diffData.label} (+{diffData.xp} XP, +{diffData.gold}{" "}
-                      зол.)
+                      +{diffData.xp} XP · +{diffData.gold} 🪙
                     </span>
                   </div>
                 </div>
 
-                <span
-                  style={{
-                    background: pillarData.bg,
-                    color: pillarData.color,
-                    fontSize: "11px",
-                    fontWeight: "700",
-                    padding: "5px 10px",
-                    borderRadius: "999px",
-                    flexShrink: 0,
-                  }}
-                >
-                  {pillarData.code} +{diffData.pillarDelta}%
-                </span>
 
                 <button
-                  onClick={() => deleteHabit(task.id)}
+                  onClick={() => {
+                    if (window.confirm(`Удалить задачу «${task.title}»?`)) {
+                      deleteHabit(task.id);
+                    }
+                  }}
                   title="Удалить задачу"
+                  aria-label="Удалить задачу"
                   style={{
                     background: "transparent",
                     border: "none",
@@ -492,10 +502,10 @@ export default function NewTasks() {
                 fontWeight: "600",
               }}
             >
-              Выполнено сегодня ({completedTasks.length})
+              Готово · {completedTasks.length}
             </span>
             <span style={{ color: c.muted, fontSize: "11px" }}>
-              Нажми на галочку, чтобы отменить (Undo)
+              Тап — отменить
             </span>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -518,6 +528,7 @@ export default function NewTasks() {
                   <button
                     onClick={() => completeHabit(task.id)}
                     title="Отменить выполнение и вернуть очки"
+                    aria-label={`Отменить: ${task.title}`}
                     style={{
                       width: "24px",
                       height: "24px",
@@ -557,7 +568,7 @@ export default function NewTasks() {
                       cursor: "pointer",
                     }}
                   >
-                    Вернуть
+                    Отменить
                   </button>
                   <span
                     style={{
@@ -566,7 +577,9 @@ export default function NewTasks() {
                       color: pillarData.color,
                     }}
                   >
-                    {pillarData.code}
+                    <span title={pillarData.short} aria-label={pillarData.short}>
+                      ●
+                    </span>
                   </span>
                 </div>
               );
@@ -601,10 +614,10 @@ export default function NewTasks() {
                 fontWeight: "700",
               }}
             >
-              Факторы оттока ресурса (Честная фиксация)
+              Что забрало силы?
             </div>
             <div style={{ fontSize: "12px", color: c.muted, marginTop: "2px" }}>
-              Текущая энергия:{" "}
+              Энергия{" "}
               <strong
                 style={{
                   color:
@@ -625,7 +638,7 @@ export default function NewTasks() {
               borderRadius: "999px",
             }}
           >
-            {showDrainSection ? "Скрыть ▲" : "Отметить ▼"}
+            {showDrainSection ? "Скрыть" : "Отметить"}
           </span>
         </div>
 
@@ -696,7 +709,7 @@ export default function NewTasks() {
                         flexShrink: 0,
                       }}
                     >
-                      -{bad.damage}% NRG
+                      −{bad.damage}%
                     </span>
                   </button>
                 ))}
@@ -751,13 +764,13 @@ export default function NewTasks() {
                   fontWeight: "800",
                 }}
               >
-                Новый шаг на сегодня
+                Новая задача
               </h4>
 
               <input
                 autoFocus
                 type="text"
-                placeholder="Что конкретно нужно сделать?"
+                placeholder="Например: 10 минут прогулки"
                 maxLength={LIMITS.title}
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
@@ -785,7 +798,7 @@ export default function NewTasks() {
                     fontWeight: "600",
                   }}
                 >
-                  1. Сфера влияния (Столп)
+                  Сфера
                 </div>
                 <div
                   style={{
@@ -829,7 +842,7 @@ export default function NewTasks() {
                             fontWeight: "600",
                           }}
                         >
-                          {p.label.split(" ")[0]}
+                          {p.short}
                         </div>
                       </button>
                     );
@@ -847,7 +860,7 @@ export default function NewTasks() {
                     fontWeight: "600",
                   }}
                 >
-                  2. Вес и энергозатратность задачи
+                  Сложность
                 </div>
                 <div
                   style={{
@@ -893,7 +906,7 @@ export default function NewTasks() {
                             fontWeight: "700",
                           }}
                         >
-                          +{d.xp} XP • +{d.gold} зол.
+                          +{d.xp} XP
                         </div>
                       </button>
                     );
@@ -933,7 +946,7 @@ export default function NewTasks() {
                     cursor: "pointer",
                   }}
                 >
-                  Зафиксировать в план
+                  Добавить
                 </button>
               </div>
             </motion.form>

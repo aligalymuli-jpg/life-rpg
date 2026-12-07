@@ -57,8 +57,7 @@ export default function Shop() {
     <div style={{ padding: "16px", maxWidth: "640px", margin: "0 auto" }}>
       <TutorialBanner
         pageId="shop"
-        title="Рынок наград и Инвентарь"
-        text="Обменивай заработанное на квестах золото на реальный отдых без чувства вины. Купленные награды попадают в твой Инвентарь."
+        text="Трать золото на отдых без чувства вины. Покупки — в «Инвентаре»."
       />
 
       {/* ВЕРХНЯЯ ПАНЕЛЬ МАГАЗИНА */}
@@ -84,7 +83,7 @@ export default function Shop() {
               letterSpacing: "0.06em",
             }}
           >
-            Внутренняя экономика
+            Золото: {user.gold}
           </div>
           <h3
             style={{
@@ -94,7 +93,7 @@ export default function Shop() {
               fontWeight: "800",
             }}
           >
-            Магазин наград
+            Магазин
           </h3>
         </div>
 
@@ -203,11 +202,10 @@ export default function Shop() {
                 }}
               >
                 {isAdding ? (
-                  "Закрыть форму"
+                  "Закрыть"
                 ) : (
                   <>
-                    <Icon name="plus" size={14} color={c.accent} /> Добавить
-                    свою награду
+                    <Icon name="plus" size={14} color={c.accent} /> Своя награда
                   </>
                 )}
               </button>

@@ -83,8 +83,7 @@ export default function Skills() {
     >
       <TutorialBanner
         pageId="skills"
-        title="Долгие цели без выгорания"
-        text="Отмечай шаг каждый день. Если нужно восстановиться — нажми «Пауза дня» и выбери причину, чтобы бережно сохранить марафон."
+        text="Один шаг в день. Нужен отдых — «Пауза», прогресс не сгорит."
       />
 
       {/* ШАПКА И КНОПКА СОЗДАНИЯ */}
@@ -106,11 +105,8 @@ export default function Skills() {
               color: c.text,
             }}
           >
-            Цели и Марафоны
+            Цели
           </h2>
-          <p style={{ margin: "3px 0 0 0", fontSize: "13px", color: c.muted }}>
-            Устойчивые привычки в комфортном темпе
-          </p>
         </div>
 
         <button
@@ -221,7 +217,7 @@ export default function Skills() {
               />
               <input
                 type="text"
-                placeholder="Название цели (например: 45 дней тренировок)"
+                placeholder="Например: 30 дней спорта"
                 maxLength={LIMITS.title}
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
@@ -240,7 +236,7 @@ export default function Skills() {
             </div>
 
             <textarea
-              placeholder="Короткое описание ежедневного шага..."
+              placeholder="Какой шаг каждый день? (необязательно)"
               maxLength={LIMITS.desc}
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
@@ -268,7 +264,7 @@ export default function Skills() {
                   marginBottom: "8px",
                 }}
               >
-                Сфера развития:
+                Сфера
               </div>
               <div
                 style={{
@@ -354,7 +350,7 @@ export default function Skills() {
                   cursor: "pointer",
                 }}
               >
-                Начать марафон
+                Начать
               </button>
             </div>
           </motion.form>
@@ -437,7 +433,7 @@ export default function Skills() {
                           borderRadius: "999px",
                         }}
                       >
-                        {pillarInfo.code}
+                        {pillarInfo.short}
                       </span>
                       <h3
                         style={{
@@ -452,11 +448,16 @@ export default function Skills() {
                     </div>
                     {marathon.desc && (
                       <p
+                        title={marathon.desc}
                         style={{
                           margin: 0,
                           color: c.muted,
                           fontSize: "13px",
                           lineHeight: "1.45",
+                          display: "-webkit-box",
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: "vertical",
+                          overflow: "hidden",
                         }}
                       >
                         {marathon.desc}
@@ -496,23 +497,22 @@ export default function Skills() {
                   }}
                 >
                   <span style={{ color: c.muted }}>
-                    Финал:{" "}
-                    <strong style={{ color: c.amber }}>
-                      +{marathon.finalGold} зол.
-                    </strong>{" "}
-                    •{" "}
+                    🏁{" "}
                     <strong style={{ color: "#3B82F6" }}>
                       +{marathon.finalXp} XP
+                    </strong>{" "}
+                    ·{" "}
+                    <strong style={{ color: c.amber }}>
+                      +{marathon.finalGold} 🪙
                     </strong>
                     {(marathon.freezeCount || 0) > 0 && (
-                      <span style={{ marginLeft: "8px", color: c.muted }}>
-                        • Дней отдыха: {marathon.freezeCount}
+                      <span style={{ marginLeft: "6px", color: c.muted }}>
+                        · пауз {marathon.freezeCount}
                       </span>
                     )}
                   </span>
                   <span style={{ color: c.text, fontWeight: "700" }}>
-                    {marathon.progress} из {marathon.maxProgress} дн. (
-                    {Math.round(progressPercent)}%)
+                    {marathon.progress}/{marathon.maxProgress} дн.
                   </span>
                 </div>
 
@@ -557,8 +557,8 @@ export default function Skills() {
                         gap: "6px",
                       }}
                     >
-                      <Icon name="check" size={15} color={c.accent} /> Шаг на
-                      сегодня засчитан (+{marathon.xpPerStep} XP)
+                      <Icon name="check" size={15} color={c.accent} /> Сегодня
+                      готово · +{marathon.xpPerStep} XP
                     </div>
                   ) : isFrozenToday ? (
                     <div
@@ -592,7 +592,7 @@ export default function Skills() {
                           cursor: "pointer",
                         }}
                       >
-                        Отметить шаг (+{marathon.xpPerStep} XP)
+                        Шаг · +{marathon.xpPerStep} XP
                       </button>
 
                       <button
@@ -614,7 +614,7 @@ export default function Skills() {
                           cursor: "pointer",
                         }}
                       >
-                        Пауза дня
+                        Пауза
                       </button>
                     </div>
                   )}
@@ -638,7 +638,7 @@ export default function Skills() {
                             marginBottom: "8px",
                           }}
                         >
-                          Выбери причину передышки (марафон сохранится):
+                          Почему пауза? Прогресс сохранится
                         </div>
                         <div
                           style={{
@@ -691,8 +691,7 @@ export default function Skills() {
               fontSize: "13px",
             }}
           >
-            В этом разделе пока нет целей. Нажми «Новая цель», чтобы запустить
-            марафон.
+            Пока пусто. Нажми «Новая цель».
           </div>
         )}
       </div>

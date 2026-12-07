@@ -1,71 +1,102 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { GameContext } from "../context/GameContext";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 
+// Короткая подсказка раздела. Новичок видит её сразу; после «Понятно»
+// она сворачивается в маленькую кнопку «?» и открывается только по запросу.
 export default function TutorialBanner({ pageId, title, text }) {
   const { tutorials, dismissTutorial, theme } = useContext(GameContext);
-
-  if (!tutorials || !tutorials[pageId]) return null;
+  const [peek, setPeek] = useState(false);
 
   const isLight = theme === "light";
+  const firstVisit = Boolean(tutorials?.[pageId]);
+  const open = firstVisit || peek;
+
+  const muted = isLight ? "#64748B" : "#8B95A5";
+  const border = isLight
+    ? "rgba(15, 23, 42, 0.1)"
+    : "rgba(255, 255, 255, 0.08)";
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, height: 0 }}
-        style={{
-          background: isLight ? "#EEF2F6" : "#14171D",
-          padding: "12px 14px",
-          borderRadius: "10px",
-          marginBottom: "16px",
-          border: `1px solid ${isLight ? "#CBD5E1" : "#222631"}`,
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: "12px",
-        }}
-      >
-        <div style={{ flex: 1 }}>
-          <div
-            style={{
-              color: isLight ? "#0F172A" : "#F1F5F9",
-              fontSize: "12px",
-              fontWeight: "700",
-              marginBottom: "2px",
-            }}
-          >
-            {title}
-          </div>
-          <div
-            style={{
-              color: isLight ? "#475569" : "#8B95A5",
-              fontSize: "12px",
-              lineHeight: "1.4",
-            }}
-          >
-            {text}
-          </div>
-        </div>
-        <button
-          onClick={() => dismissTutorial(pageId)}
-          title="Скрыть подсказку"
+    <div style={{ marginBottom: open ? "14px" : "4px" }}>
+      {open ? (
+        <motion.div
+          key="tip"
+          role="note"
+          initial={{ opacity: 0, y: -4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.15 }}
           style={{
-            background: isLight ? "#E2E8F0" : "#1C2029",
-            color: isLight ? "#0F172A" : "#94A3B8",
-            border: `1px solid ${isLight ? "#CBD5E1" : "#2A303C"}`,
-            padding: "4px 10px",
-            borderRadius: "6px",
-            fontSize: "11px",
-            fontWeight: "700",
-            cursor: "pointer",
-            flexShrink: 0,
+            background: isLight ? "#EEF2F6" : "#14171D",
+            padding: "10px 12px",
+            borderRadius: "12px",
+            border: `1px solid ${border}`,
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
           }}
         >
-          Понятно
-        </button>
-      </motion.div>
-    </AnimatePresence>
+          <span aria-hidden style={{ fontSize: "15px" }}>
+            💡
+          </span>
+          <div
+            style={{
+              flex: 1,
+              fontSize: "13px",
+              lineHeight: 1.4,
+              color: isLight ? "#334155" : "#CBD5E1",
+            }}
+          >
+            {title && (
+              <strong style={{ color: isLight ? "#0F172A" : "#F1F5F9" }}>
+                {title}.{" "}
+              </strong>
+            )}
+            {text}
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              firstVisit ? dismissTutorial(pageId) : setPeek(false)
+            }
+            style={{
+              background: "transparent",
+              color: "#10B981",
+              border: "none",
+              padding: "4px 2px",
+              fontSize: "13px",
+              fontWeight: 700,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            {firstVisit ? "Понятно" : "Скрыть"}
+          </button>
+        </motion.div>
+      ) : (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            onClick={() => setPeek(true)}
+            aria-label="Подсказка по разделу"
+            title="Подсказка"
+            style={{
+              width: "26px",
+              height: "26px",
+              borderRadius: "50%",
+              border: `1px solid ${border}`,
+              background: "transparent",
+              color: muted,
+              fontSize: "13px",
+              fontWeight: 700,
+              cursor: "pointer",
+              lineHeight: 1,
+            }}
+          >
+            ?
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

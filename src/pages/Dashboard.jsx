@@ -78,7 +78,7 @@ export default function Dashboard() {
     { id: "tavern", label: "Рейтинг", icon: "hero" },
     {
       id: "arena",
-      label: "Таймер фокуса (Pomodoro)",
+      label: "Фокус-таймер",
       icon: "arena",
       full: true,
     },
@@ -94,8 +94,7 @@ export default function Dashboard() {
     >
       <TutorialBanner
         pageId="dashboard"
-        title="Твой баланс и состояние"
-        text="Следи за тремя главными сферами: Физика, Менталка и Энергия. Один день отдыха не сбрасывает твою серию."
+        text="Три шкалы: Физика, Менталка, Энергия. Один пропуск не сбросит серию."
       />
 
       {/* 1. ШАПКА ПРОФИЛЯ С ИНДЕКСОМ ГОТОВНОСТИ */}
@@ -126,7 +125,7 @@ export default function Dashboard() {
             marginBottom: "16px",
           }}
         >
-          Три опоры состояния
+          Состояние
         </div>
 
         <div
@@ -214,11 +213,6 @@ export default function Dashboard() {
                     }}
                   />
                 </div>
-                <div
-                  style={{ fontSize: "12px", color: c.muted, marginTop: "6px" }}
-                >
-                  {p.desc}
-                </div>
               </div>
             );
           })}
@@ -248,11 +242,10 @@ export default function Dashboard() {
         >
           {isRecoveryClaimed ? (
             <>
-              <Icon name="check" size={15} color={c.muted} /> Здоровый сон и
-              отдых сегодня отмечены
+              <Icon name="check" size={15} color={c.muted} /> Отдых отмечен
             </>
           ) : (
-            <>Я хорошо выспался ≥ 7ч (+12% Энергии и +4% Физики)</>
+            <>😴 Выспался ≥ 7 ч · +12 энергии</>
           )}
         </button>
       </div>

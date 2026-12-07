@@ -91,15 +91,15 @@ export default function Login() {
 
       if (error.code === "auth/unauthorized-domain") {
         setErrorMsg(
-          "Этот домен еще не добавлен в Firebase Console -> Authentication -> Settings -> Authorized domains.",
+          "Вход через Google на этом адресе пока не настроен. Войдите по почте ниже.",
         );
       } else if (error.code === "auth/popup-blocked") {
         setErrorMsg(
-          "Браузер заблокировал всплывающее окно. Разрешите всплывающие окна или войдите по Email и паролю ниже (работает с любой почтой).",
+          "Браузер заблокировал окно Google. Разрешите всплывающие окна или войдите по почте.",
         );
       } else {
         setErrorMsg(
-          `Не удалось открыть окно Google (${error.code || "ошибка браузера"}). Вы можете войти или создать аккаунт по любому Email ниже.`,
+          `Google не открылся (${error.code || "ошибка браузера"}). Войдите по почте ниже.`,
         );
       }
     }
@@ -111,7 +111,7 @@ export default function Login() {
     const cleanEmail = email.trim();
 
     if (!cleanEmail || password.length < 6) {
-      setErrorMsg("Введите корректный Email и пароль (минимум 6 символов).");
+      setErrorMsg("Введите почту и пароль от 6 символов.");
       return;
     }
 
@@ -143,22 +143,22 @@ export default function Login() {
         error.code === "auth/wrong-password"
       ) {
         setErrorMsg(
-          "Аккаунт с таким Email еще не создан или пароль неверный. Если вы здесь впервые — переключитесь на вкладку «Создать аккаунт».",
+          "Неверная почта или пароль. Впервые здесь? Нажмите «Создать аккаунт».",
         );
       } else if (error.code === "auth/email-already-in-use") {
         setIsRegistering(false);
         setErrorMsg(
-          "Этот Email уже зарегистрирован! Мы переключили вас на вкладку «Войти» — просто нажмите зеленую кнопку еще раз.",
+          "Эта почта уже есть. Мы открыли «Войти» — нажмите кнопку ещё раз.",
         );
       } else if (error.code === "auth/operation-not-allowed") {
         setErrorMsg(
-          "Внимание разработчику: включите провайдер Email/Password в Firebase Console -> Authentication -> Sign-in method.",
+          "Вход по почте временно недоступен. Попробуйте Google.",
         );
       } else if (error.code === "auth/invalid-email") {
-        setErrorMsg("Проверьте правильность написания Email-адреса.");
+        setErrorMsg("Проверьте адрес почты.");
       } else {
         setErrorMsg(
-          `Ошибка входа (${error.code}). Проверьте подключение к сети.`,
+          `Не получилось войти (${error.code}). Проверьте интернет.`,
         );
       }
     }
@@ -294,7 +294,7 @@ export default function Login() {
                 marginBottom: "12px",
               }}
             >
-              Личная операционная система дисциплины и финансов
+              Привычки, деньги и мысли
             </div>
             <h1
               style={{
@@ -306,7 +306,7 @@ export default function Login() {
                 color: "#F1F5F9",
               }}
             >
-              Порядок в привычках, деньгах и мыслях без выгорания.
+              Прокачивай себя как героя игры
             </h1>
             <p
               style={{
@@ -316,8 +316,7 @@ export default function Login() {
                 lineHeight: "1.6",
               }}
             >
-              Точная математика трех опор состояния, учет банковских карт за 2
-              касания и защищенный архив саморефлексии.
+              Задачи с наградами, учёт денег в 2 касания и личный дневник.
             </p>
           </div>
 
@@ -347,7 +346,7 @@ export default function Login() {
                   color: "#F1F5F9",
                 }}
               >
-                Интерактивный предпросмотр (Нажми на элементы):
+                Попробуй — нажимай:
               </span>
               <div
                 style={{
@@ -359,9 +358,9 @@ export default function Login() {
                 }}
               >
                 {[
-                  { id: "pillars", label: "3 Столпа и Задачи" },
-                  { id: "finance", label: "Казна (2 клика)" },
-                  { id: "journal", label: "Анти-выгорание" },
+                  { id: "pillars", label: "Задачи" },
+                  { id: "finance", label: "Деньги" },
+                  { id: "journal", label: "Отдых" },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -699,10 +698,9 @@ export default function Login() {
                       marginBottom: "4px",
                     }}
                   >
-                    Защита серии (Grace Day) и Пауза марафонов
+                    Пропуск не сжигает серию
                   </strong>
-                  Один день болезни или высокой нагрузки по учебе не обнуляет
-                  ваш прогресс. Система позволяет взять осознанную передышку.
+                  Заболел или устал — бери паузу без чувства вины.
                 </div>
                 <div
                   style={{
@@ -719,11 +717,9 @@ export default function Login() {
                       marginBottom: "4px",
                     }}
                   >
-                    Полная изоляция личных записей и счетов
+                    Записи и деньги видишь только ты
                   </strong>
-                  Ваши записи в Летописи и суммы на картах Kaspi / Freedom /
-                  Halyk хранятся в изолированном документе БД, доступном только
-                  вашему UID.
+                  Данные защищены правилами доступа Firebase.
                 </div>
               </div>
             )}
@@ -800,8 +796,7 @@ export default function Login() {
                 lineHeight: "1.5",
               }}
             >
-              Поддерживается быстрый вход через Google, а также регистрация с
-              любой почтой (Mail.ru, Yandex, Gmail, iCloud).
+              Google или любая почта.
             </p>
 
             {isInAppBrowser && (
@@ -817,9 +812,8 @@ export default function Login() {
                   marginBottom: "14px",
                 }}
               >
-                💡 Ссылка открыта внутри мессенджера. Для кнопки Google нажмите{" "}
-                <strong>«⋯» → «Открыть в браузере»</strong>, либо войдите по
-                Email и паролю ниже.
+                💡 Для Google откройте ссылку в браузере:{" "}
+                <strong>«⋯» → «Открыть в браузере»</strong>. Или войдите по почте.
               </div>
             )}
 
@@ -978,7 +972,7 @@ export default function Login() {
                 {isRegistering && (
                   <input
                     type="text"
-                    placeholder="Ваше имя (для профиля и рейтинга)"
+                    placeholder="Имя (видно в рейтинге)"
                     maxLength={40}
                     autoComplete="nickname"
                     value={name}
@@ -1001,7 +995,7 @@ export default function Login() {
                   type="email"
                   autoComplete="email"
                   inputMode="email"
-                  placeholder="Email (gmail, mail.ru, yandex, icloud...)"
+                  placeholder="Почта"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -1072,8 +1066,7 @@ export default function Login() {
                   margin: "0 0 8px 0",
                 }}
               >
-                Продолжая вход, вы принимаете правила работы сервиса. Личные
-                записи и финансы изолированы правилами безопасности БД.
+                Входя, вы принимаете правила сервиса. Ваши записи видите только вы.
               </p>
               <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
                 <button

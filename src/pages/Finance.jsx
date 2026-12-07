@@ -265,8 +265,7 @@ export default function Finance() {
     >
       <TutorialBanner
         pageId="finance"
-        title="Учет финансов за 2 касания"
-        text="Введи сумму и сразу коснись нужной категории — запись сохранится мгновенно. Глубокие графики находятся во вкладке «Анализ»."
+        text="Сумма → тап по категории. Готово."
       />
 
       {/* СВОДКА: СВОБОДНО НА КАРТАХ + ОТЛОЖЕНО В КОПИЛКИ */}
@@ -288,7 +287,7 @@ export default function Finance() {
           }}
         >
           <div style={{ fontSize: "11px", color: c.muted, fontWeight: "600" }}>
-            Свободно на картах
+            На счетах
           </div>
           <div
             style={{
@@ -341,8 +340,8 @@ export default function Finance() {
         }}
       >
         {[
-          { id: "add", label: "Быстрый ввод" },
-          { id: "accounts", label: "Счета и копилки" },
+          { id: "add", label: "Запись" },
+          { id: "accounts", label: "Счета" },
           { id: "stats", label: "Анализ" },
         ].map((item) => {
           const active = tab === item.id;
@@ -564,9 +563,7 @@ export default function Finance() {
                   textAlign: "center",
                 }}
               >
-                {toMoney(amount) > 0
-                  ? "Коснись категории для мгновенного сохранения:"
-                  : "Выбери категорию:"}
+                {toMoney(amount) > 0 ? "Тап — сохранить" : "Категория"}
               </div>
 
               {/* ИСПРАВЛЕННАЯ СЕТКА КАТЕГОРИЙ: minmax(0, 1fr) + перенос длинных слов */}
@@ -629,7 +626,7 @@ export default function Finance() {
                 value={note}
                 maxLength={LIMITS.note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Заметка (необязательно)..."
+                placeholder="Заметка"
                 style={{
                   ...inputStyle,
                   marginBottom: "14px",
@@ -741,7 +738,7 @@ export default function Finance() {
                   marginBottom: "14px",
                 }}
               >
-                Целевые фонды и копилки
+                Копилки
               </div>
 
               <form
@@ -801,7 +798,7 @@ export default function Finance() {
                   flexWrap: "wrap",
                 }}
               >
-                <span>Списывать пополнения со счета:</span>
+                <span>Пополнять со счёта</span>
                 <select
                   value={depositAccount}
                   onChange={(e) => setDepositAccount(e.target.value)}
@@ -931,7 +928,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                       <div style={{ display: "flex", gap: "8px" }}>
                         <input
                           type="number"
-                          placeholder="Сумма пополнения..."
+                          placeholder="Сумма"
                           inputMode="decimal"
                           min="0"
                           max={LIMITS.money}
@@ -1006,7 +1003,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
               <span
                 style={{ fontSize: "13px", color: c.text, fontWeight: "700" }}
               >
-                Период анализа
+                Период
               </span>
               <div
                 style={{
@@ -1169,7 +1166,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                     fontWeight: "700",
                   }}
                 >
-                  Наблюдения по бюджету
+                  Выводы
                 </div>
                 {insights.map((ins, idx) => (
                   <div
@@ -1214,7 +1211,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                   fontWeight: "700",
                 }}
               >
-                Баланс потоков
+                Доходы и расходы
               </div>
               <div style={{ height: "140px" }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -1488,7 +1485,7 @@ ${saved.toLocaleString()} ₸ вернутся на счёт «${depositAccount}
                     borderRadius: "16px",
                   }}
                 >
-                  За этот период записей нет. Добавь доход или расход на вкладке «Запись».
+                  Пока пусто. Добавь запись на вкладке «Запись».
                 </div>
               )}
               {filteredTx.length > historyLimit && (

@@ -127,7 +127,7 @@ export default function Arena() {
             marginBottom: "4px",
           }}
         >
-          Таймер глубокой концентрации
+          25 минут фокуса → награда
         </div>
         <h3
           style={{
@@ -137,7 +137,7 @@ export default function Arena() {
             fontWeight: "800",
           }}
         >
-          Тренировочная Арена
+          Фокус-таймер
         </h3>
 
         {/* Переключатель режима: Фокус 25м / Отдых 5м */}
@@ -165,7 +165,7 @@ export default function Arena() {
               color: mode === "work" ? "#F59E0B" : c.muted,
             }}
           >
-            Фокус (25 мин)
+            Фокус 25
           </button>
           <button
             onClick={() => switchMode("rest")}
@@ -180,7 +180,7 @@ export default function Arena() {
               color: mode === "rest" ? "#10B981" : c.muted,
             }}
           >
-            Перерыв (5 мин)
+            Отдых 5
           </button>
         </div>
 

@@ -17,6 +17,8 @@ export default function Journal() {
   const [selectedState, setSelectedState] = useState(JOURNAL_STATES[1]);
   const [selectedTrigger, setSelectedTrigger] = useState(JOURNAL_TRIGGERS[0]);
   const [showPrompts, setShowPrompts] = useState(false);
+  const [showTopics, setShowTopics] = useState(false);
+  const [archiveLimit, setArchiveLimit] = useState(15);
 
   const isLight = theme === "light";
   const c = {
@@ -73,61 +75,8 @@ export default function Journal() {
     >
       <TutorialBanner
         pageId="journal"
-        title="Вечерняя летопись и разгрузка ума"
-        text="Запись от 60 символов помогает разложить мысли по полочкам и восстанавливает +10% Ментальной ясности и +8% Энергии."
+        text="Пара строк о дне. От 60 символов — бонус к силам (раз в день)."
       />
-
-      {/* МЯГКАЯ СВОДКА ЗА 14 ЗАПИСЕЙ */}
-      {mentalSummary && (
-        <div
-          style={{
-            background: c.card,
-            padding: "16px 18px",
-            borderRadius: "20px",
-            border: `1px solid ${c.border}`,
-            marginBottom: "16px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: "8px",
-          }}
-        >
-          <div>
-            <div
-              style={{ fontSize: "11px", color: c.muted, fontWeight: "600" }}
-            >
-              Наблюдение за последние {mentalSummary.total} зап.
-            </div>
-            <div
-              style={{
-                fontSize: "14px",
-                fontWeight: "700",
-                color: c.text,
-                marginTop: "2px",
-              }}
-            >
-              Частая тема:{" "}
-              <span style={{ color: "#3B82F6" }}>
-                {mentalSummary.topTrigger}
-              </span>
-            </div>
-          </div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: mentalSummary.tensionCount > 4 ? "#F59E0B" : c.accent,
-              fontWeight: "600",
-              background: c.softBg,
-              padding: "6px 12px",
-              borderRadius: "999px",
-            }}
-          >
-            Дней усталости: {mentalSummary.tensionCount} из{" "}
-            {mentalSummary.total}
-          </div>
-        </div>
-      )}
 
       {/* УЮТНАЯ КАРТОЧКА РЕФЛЕКСИИ */}
       <div
@@ -148,7 +97,7 @@ export default function Journal() {
             marginBottom: "10px",
           }}
         >
-          Как ощущается сегодняшний день?
+          Как ты сегодня?
         </div>
 
         {/* 5 состояний */}
@@ -194,23 +143,57 @@ export default function Journal() {
           })}
         </div>
 
-        {/* Чипсы сферы внимания (Триггер) */}
+        {/* Тема дня и вопросы-подсказки — по запросу */}
         <div
           style={{
-            fontSize: "12px",
-            color: c.muted,
-            fontWeight: "600",
-            marginBottom: "8px",
+            display: "flex",
+            gap: "8px",
+            flexWrap: "wrap",
+            marginBottom: "10px",
           }}
         >
-          Главная сфера дня:
+          <button
+            type="button"
+            onClick={() => setShowTopics((v) => !v)}
+            aria-expanded={showTopics}
+            style={{
+              background: c.softBg,
+              border: "none",
+              color: c.text,
+              fontSize: "12px",
+              fontWeight: "600",
+              cursor: "pointer",
+              padding: "6px 12px",
+              borderRadius: "999px",
+            }}
+          >
+            Тема: {selectedTrigger} {showTopics ? "▴" : "▾"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPrompts(!showPrompts)}
+            aria-expanded={showPrompts}
+            style={{
+              background: c.softBg,
+              border: "none",
+              color: "#3B82F6",
+              fontSize: "12px",
+              fontWeight: "700",
+              cursor: "pointer",
+              padding: "6px 12px",
+              borderRadius: "999px",
+            }}
+          >
+            ✨ Вопросы {showPrompts ? "▴" : "▾"}
+          </button>
         </div>
+        {showTopics && (
         <div
           style={{
             display: "flex",
             gap: "6px",
             flexWrap: "wrap",
-            marginBottom: "16px",
+            marginBottom: "12px",
           }}
         >
           {JOURNAL_TRIGGERS.map((tr) => {
@@ -219,7 +202,10 @@ export default function Journal() {
               <button
                 key={tr}
                 type="button"
-                onClick={() => setSelectedTrigger(tr)}
+                onClick={() => {
+                  setSelectedTrigger(tr);
+                  setShowTopics(false);
+                }}
                 style={{
                   padding: "6px 12px",
                   borderRadius: "999px",
@@ -237,25 +223,10 @@ export default function Journal() {
           })}
         </div>
 
-        {/* Раскрывающиеся умные вопросы (не загромождают экран, но доступны в 1 тап) */}
+        )}
+
+        {/* Вопросы-подсказки: тап вставляет вопрос в запись */}
         <div style={{ marginBottom: "12px" }}>
-          <button
-            type="button"
-            onClick={() => setShowPrompts(!showPrompts)}
-            style={{
-              background: "transparent",
-              border: "none",
-              color: "#3B82F6",
-              fontSize: "12px",
-              fontWeight: "700",
-              cursor: "pointer",
-              padding: "4px 0",
-            }}
-          >
-            {showPrompts
-              ? "Скрыть вопросы-подсказки ▲"
-              : "✨ Показать направляющие вопросы для размышления ▼"}
-          </button>
 
           <AnimatePresence>
             {showPrompts && (
@@ -306,13 +277,13 @@ export default function Journal() {
         </div>
 
         <textarea
-          placeholder="Выгрузи мысли, чтобы освободить голову перед сном..."
+          placeholder="Что было за день?"
           value={text}
           maxLength={LIMITS.journal}
           onChange={(e) => setText(e.target.value)}
           style={{
             width: "100%",
-            minHeight: "140px",
+            minHeight: "120px",
             padding: "16px",
             borderRadius: "18px",
             background: c.softBg,
@@ -343,8 +314,8 @@ export default function Journal() {
             }}
           >
             {isDeepEnough
-              ? `✓ Глубокая запись (+${selectedState.mentalDelta}% Менталки и +${selectedState.energyDelta}% Энергии)`
-              : `Для бонуса восстановления: ${charCount} из 60 симв.`}
+              ? "✓ Хватает на бонус"
+              : `Бонус от 60 символов · ${charCount}/60`}
           </div>
 
           <button
@@ -362,7 +333,7 @@ export default function Journal() {
               fontSize: "14px",
             }}
           >
-            Сохранить запись
+            Сохранить
           </button>
         </div>
       </div>
@@ -377,12 +348,19 @@ export default function Journal() {
           paddingLeft: "4px",
         }}
       >
-        Твой архив ({journal.length})
+        Архив · {journal.length}
+        {mentalSummary && (
+          <span style={{ fontWeight: 500 }}>
+            {" "}· чаще всего «{mentalSummary.topTrigger}»
+            {mentalSummary.tensionCount > 0 &&
+              ` · тяжёлых дней ${mentalSummary.tensionCount}/${mentalSummary.total}`}
+          </span>
+        )}
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
         <AnimatePresence>
-          {journal.map((entry) => {
+          {journal.slice(0, archiveLimit).map((entry) => {
             const moodData = entry.mood || JOURNAL_STATES[1];
             return (
               <motion.div
@@ -485,6 +463,25 @@ export default function Journal() {
           })}
         </AnimatePresence>
 
+        {journal.length > archiveLimit && (
+          <button
+            type="button"
+            onClick={() => setArchiveLimit((n) => n + 20)}
+            style={{
+              background: "transparent",
+              border: `1px solid ${c.border}`,
+              color: c.text,
+              borderRadius: "14px",
+              padding: "12px",
+              fontSize: "13px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            Показать ещё ({journal.length - archiveLimit})
+          </button>
+        )}
+
         {journal.length === 0 && (
           <div
             style={{
@@ -497,8 +494,7 @@ export default function Journal() {
               fontSize: "13px",
             }}
           >
-            Записей пока нет. Сделай первую заметку выше, чтобы разгрузить
-            голову.
+            Здесь появятся твои записи
           </div>
         )}
       </div>
