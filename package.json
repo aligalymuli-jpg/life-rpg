@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "eslint .",
+    "lint": "oxlint src",
     "preview": "vite preview",
-    "test": "vitest"
+    "test": "vitest",
+    "dev:emu": "vite --mode emulator",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-liferpg"
   },
   "dependencies": {
     "firebase": "^12.15.0",

@@ -1,5 +1,5 @@
-import { createContext, useState, useEffect } from "react";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { createContext, useState, useEffect, useRef } from "react";
+import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { db, auth } from "../firebase";
 import { playSound } from "../utils/sounds";
 import {
@@ -8,6 +8,12 @@ import {
   TASK_DIFFICULTIES,
 } from "../data/constants";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import {
+  SYNC_FIELDS,
+  stableStringify,
+  diffForSave,
+  diffIncoming,
+} from "../utils/sync";
 
 export const GameContext = createContext();
 
@@ -15,6 +21,94 @@ export const DAILY_REWARD_CAP = 6;
 export const toMoney = (val) => Math.round((Number(val) || 0) * 100) / 100;
 const clamp = (val, min = 0, max = 100) =>
   Math.min(max, Math.max(min, Math.round(Number(val) || 0)));
+
+const DEFAULT_BOSS = {
+  name: "Индекс сопротивления",
+  level: 1,
+  hp: 100,
+  maxHp: 100,
+};
+
+const DEFAULT_TUTORIALS = {
+  dashboard: true,
+  tasks: true,
+  journal: true,
+  finance: true,
+  skills: true,
+  shop: true,
+};
+
+// Приводит профиль героя к актуальному формату (мягкая миграция старых аккаунтов).
+const normalizeUser = (rawUser) => {
+  const todayStr = new Date().toLocaleDateString("ru-RU");
+  if (!rawUser) {
+    return {
+      level: 1,
+      hp: 85,
+      maxHp: 100,
+      xp: 0,
+      maxXp: 100,
+      gold: 0,
+      totalTasks: 0,
+      streak: 0,
+      graceUsedDate: null,
+      lastActiveDate: null,
+      lastResetDate: todayStr,
+      dailyRewardedCount: 0,
+      lastRecoveryDate: null,
+      stats: { str: 1, int: 1, end: 1, cha: 1 },
+      pillars: { physical: 60, mental: 60, energy: 85 },
+    };
+  }
+
+  const legacyStats = rawUser.stats || { str: 1, int: 1, end: 1, cha: 1 };
+  // Мягкая миграция старых аккаунтов на 3 Столпа
+  const pillars = {
+    physical: clamp(rawUser.pillars?.physical ?? 50 + (legacyStats.str || 1) * 3),
+    mental: clamp(rawUser.pillars?.mental ?? 50 + (legacyStats.int || 1) * 3),
+    energy: clamp(rawUser.pillars?.energy ?? rawUser.hp ?? 80),
+  };
+
+  return {
+    level: rawUser.level || 1,
+    hp: pillars.energy,
+    maxHp: 100,
+    xp: rawUser.xp || 0,
+    maxXp: rawUser.maxXp || 100,
+    gold: toMoney(rawUser.gold || 0),
+    totalTasks: rawUser.totalTasks || 0,
+    streak: rawUser.streak || 0,
+    graceUsedDate: rawUser.graceUsedDate || null,
+    lastActiveDate: rawUser.lastActiveDate || null,
+    lastResetDate: rawUser.lastResetDate || todayStr,
+    dailyRewardedCount: rawUser.dailyRewardedCount || 0,
+    lastRecoveryDate: rawUser.lastRecoveryDate || null,
+    stats: legacyStats,
+    pillars,
+  };
+};
+
+// Значение поля документа с подстановкой значений по умолчанию.
+const normalizeField = (field, value) => {
+  switch (field) {
+    case "user":
+      return normalizeUser(value);
+    case "skills":
+      return value || INITIAL_MARATHONS;
+    case "shopItems":
+      return value || INITIAL_SHOP;
+    case "boss":
+      return value || DEFAULT_BOSS;
+    case "tutorials":
+      return value || DEFAULT_TUTORIALS;
+    case "history":
+      return value || {};
+    case "fcmToken":
+      return value || "";
+    default:
+      return value || [];
+  }
+};
 
 export const GameProvider = ({ children, uid }) => {
   const [user, setUser] = useState(null);
@@ -31,6 +125,14 @@ export const GameProvider = ({ children, uid }) => {
   const [fcmToken, setFcmToken] = useState("");
 
   const [loadingCloud, setLoadingCloud] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [waitingForServer, setWaitingForServer] = useState(false);
+  // Запись в облако разрешена только после свежих данных с сервера (или офлайн-таймаута).
+  const [canWrite, setCanWrite] = useState(false);
+  const lastSyncedRef = useRef({});
+  const lastLeaderboardRef = useRef("");
+  const serverSyncedRef = useRef(false);
+  const saveNowRef = useRef(() => {});
   const [showLevelModal, setShowLevelModal] = useState(false);
   const [theme, setTheme] = useLocalStorage("rpg_theme", "dark");
 
@@ -39,129 +141,123 @@ export const GameProvider = ({ children, uid }) => {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
   };
 
-  // === 1. ЗАГРУЗКА И МИГРАЦИЯ ДАННЫХ ===
+  // === 1. ЗАГРУЗКА, МИГРАЦИЯ И ЖИВАЯ СИНХРОНИЗАЦИЯ ДАННЫХ ===
+  // Слушаем документ игрока в реальном времени: изменения с другого устройства
+  // (телефон / ноутбук) сразу появляются здесь, и устаревшая копия их не затрёт.
+  const setters = {
+    user: setUser,
+    habits: setHabits,
+    inventory: setInventory,
+    skills: setSkills,
+    shopItems: setShopItems,
+    history: setHistory,
+    boss: setBoss,
+    transactions: setTransactions,
+    journal: setJournal,
+    tutorials: setTutorials,
+    financialGoals: setFinancialGoals,
+    fcmToken: setFcmToken,
+  };
+
   useEffect(() => {
     if (!uid) return;
-    const loadData = async () => {
-      try {
-        const docRef = doc(db, "users", uid);
-        const docSnap = await getDoc(docRef);
-        const todayStr = new Date().toLocaleDateString("ru-RU");
+    lastSyncedRef.current = {};
+    lastLeaderboardRef.current = "";
+    serverSyncedRef.current = false;
+    let loaded = false;
+    setCanWrite(false);
+    setLoadingCloud(true);
+    setLoadError("");
+    setWaitingForServer(false);
 
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          const rawUser = data.user || {};
-          const legacyStats = rawUser.stats || {
-            str: 1,
-            int: 1,
-            end: 1,
-            cha: 1,
-          };
-
-          // Мягкая миграция старых аккаунтов на 3 Столпа
-          const migratedPillars = {
-            physical: clamp(
-              rawUser.pillars?.physical ?? 50 + (legacyStats.str || 1) * 3,
-            ),
-            mental: clamp(
-              rawUser.pillars?.mental ?? 50 + (legacyStats.int || 1) * 3,
-            ),
-            energy: clamp(rawUser.pillars?.energy ?? rawUser.hp ?? 80),
-          };
-
-          setUser({
-            level: rawUser.level || 1,
-            hp: migratedPillars.energy,
-            maxHp: 100,
-            xp: rawUser.xp || 0,
-            maxXp: rawUser.maxXp || 100,
-            gold: toMoney(rawUser.gold || 0),
-            totalTasks: rawUser.totalTasks || 0,
-            streak: rawUser.streak || 0,
-            graceUsedDate: rawUser.graceUsedDate || null,
-            lastActiveDate: rawUser.lastActiveDate || null,
-            lastResetDate: rawUser.lastResetDate || todayStr,
-            dailyRewardedCount: rawUser.dailyRewardedCount || 0,
-            lastRecoveryDate: rawUser.lastRecoveryDate || null,
-            stats: legacyStats,
-            pillars: migratedPillars,
-          });
-
-          setHabits(data.habits || []);
-          setInventory(data.inventory || []);
-          setSkills(data.skills || INITIAL_MARATHONS);
-          setShopItems(data.shopItems || INITIAL_SHOP);
-          setHistory(data.history || {});
-          setBoss(
-            data.boss || {
-              name: "Индекс сопротивления",
-              level: 1,
-              hp: 100,
-              maxHp: 100,
-            },
-          );
-          setTransactions(data.transactions || []);
-          setJournal(data.journal || []);
-          setTutorials(
-            data.tutorials || {
-              dashboard: true,
-              tasks: true,
-              journal: true,
-              finance: true,
-              skills: true,
-              shop: true,
-            },
-          );
-          setFinancialGoals(data.financialGoals || []);
-          if (data.fcmToken) setFcmToken(data.fcmToken);
-        } else {
-          setUser({
-            level: 1,
-            hp: 85,
-            maxHp: 100,
-            xp: 0,
-            maxXp: 100,
-            gold: 0,
-            totalTasks: 0,
-            streak: 0,
-            graceUsedDate: null,
-            lastActiveDate: null,
-            lastResetDate: todayStr,
-            dailyRewardedCount: 0,
-            lastRecoveryDate: null,
-            stats: { str: 1, int: 1, end: 1, cha: 1 },
-            pillars: { physical: 60, mental: 60, energy: 85 },
-          });
-          setSkills(INITIAL_MARATHONS);
-          setShopItems(INITIAL_SHOP);
-          setBoss({
-            name: "Индекс сопротивления",
-            level: 1,
-            hp: 100,
-            maxHp: 100,
-          });
-          setTutorials({
-            dashboard: true,
-            tasks: true,
-            journal: true,
-            finance: true,
-            skills: true,
-            shop: true,
-          });
-          setFinancialGoals([]);
-        }
-      } catch (error) {
-        console.error("Ошибка загрузки данных:", error);
-      } finally {
-        setLoadingCloud(false);
+    const applyFields = (data, fieldFingerprints) => {
+      for (const field of Object.keys(fieldFingerprints)) {
+        const setter = setters[field];
+        if (setter) setter(normalizeField(field, data[field]));
+        lastSyncedRef.current[field] = fieldFingerprints[field];
       }
     };
-    loadData();
+
+    const unsubscribe = onSnapshot(
+      doc(db, "users", uid),
+      (docSnap) => {
+        const fromServer = !docSnap.metadata.fromCache;
+
+        if (!docSnap.exists()) {
+          // Кэш пуст, а сервер недоступен: НЕ создаём нового героя,
+          // иначе пустой профиль перезапишет настоящие данные при появлении сети.
+          if (!fromServer) {
+            if (!loaded) setWaitingForServer(true);
+            return;
+          }
+          if (!loaded) {
+            // Сервер подтвердил: это действительно новый игрок.
+            for (const field of Object.keys(setters)) {
+              setters[field](normalizeField(field, undefined));
+            }
+            loaded = true;
+            serverSyncedRef.current = true;
+            setCanWrite(true);
+            setWaitingForServer(false);
+            setLoadingCloud(false);
+          }
+          return;
+        }
+
+        const data = docSnap.data();
+        if (!loaded) {
+          // Первая загрузка: применяем всё и запоминаем отпечатки полей.
+          const all = {};
+          for (const field of SYNC_FIELDS) {
+            all[field] = stableStringify(data[field]);
+          }
+          for (const field of Object.keys(setters)) {
+            setters[field](normalizeField(field, data[field]));
+          }
+          lastSyncedRef.current = all;
+          loaded = true;
+          setWaitingForServer(false);
+          setLoadingCloud(false);
+        } else {
+          // Дальше применяем только поля, реально изменённые на другом устройстве.
+          applyFields(data, diffIncoming(data, lastSyncedRef.current));
+        }
+
+        if (fromServer && !serverSyncedRef.current) {
+          serverSyncedRef.current = true;
+          setCanWrite(true);
+        }
+      },
+      (error) => {
+        console.error("Ошибка загрузки данных:", error);
+        if (!loaded) {
+          setLoadError(
+            error?.code === "permission-denied"
+              ? "Нет доступа к данным профиля. Попробуйте выйти и войти снова."
+              : "Не удалось загрузить данные. Проверьте интернет и попробуйте ещё раз.",
+          );
+          setLoadingCloud(false);
+        }
+      },
+    );
+
+    // Если сервер так и не ответил (офлайн), через несколько секунд разрешаем
+    // работать с данными из кэша: изменения уйдут на сервер, когда появится сеть.
+    const offlineTimer = setTimeout(() => {
+      if (loaded) setCanWrite(true);
+    }, 5000);
+
+    return () => {
+      unsubscribe();
+      clearTimeout(offlineTimer);
+    };
   }, [uid]);
 
   // === 2. АВТО-СБРОС ДНЯ В ПОЛНОЧЬ И ПРОВЕРКА СЕРИИ (БЕЗ ТОКСИЧНОГО ОБНУЛЕНИЯ) ===
   useEffect(() => {
-    if (loadingCloud || !user) return;
+    // Ждём свежих данных с сервера: иначе сброс дня по устаревшему кэшу
+    // мог бы стереть задачи, отмеченные сегодня на другом устройстве.
+    if (loadingCloud || !user || !canWrite) return;
 
     const checkNewDay = () => {
       const todayStr = new Date().toLocaleDateString("ru-RU");
@@ -217,60 +313,84 @@ export const GameProvider = ({ children, uid }) => {
     checkNewDay();
     const midnightTimer = setInterval(checkNewDay, 60000);
     return () => clearInterval(midnightTimer);
-  }, [loadingCloud, user?.lastResetDate]);
+  }, [loadingCloud, canWrite, user?.lastResetDate]);
 
-  // === 3. БЕЗОПАСНОЕ СОХРАНЕНИЕ С ЗАДЕРЖКОЙ (DEBOUNCE 1 СЕК) ===
-  useEffect(() => {
-    if (loadingCloud || !user || !uid) return;
+  // === 3. СОХРАНЕНИЕ ТОЛЬКО ИЗМЕНЁННЫХ ПОЛЕЙ (DEBOUNCE 1 СЕК) ===
+  // Сохраняем не весь документ, а только поля, которые изменились на ЭТОМ устройстве.
+  saveNowRef.current = () => {
+    if (loadingCloud || !user || !uid || !canWrite) return;
 
-    const saveTimer = setTimeout(async () => {
-      const fallbackNick = auth.currentUser?.email
-        ? auth.currentUser.email.split("@")[0]
-        : "Участник системы";
-      const playerName =
-        auth.currentUser?.displayName ||
-        localStorage.getItem("rpg_custom_name") ||
-        fallbackNick;
-      const playerEmail = auth.currentUser?.email || "Без почты";
+    const fallbackNick = auth.currentUser?.email
+      ? auth.currentUser.email.split("@")[0]
+      : "Участник системы";
+    const playerName =
+      auth.currentUser?.displayName ||
+      localStorage.getItem("rpg_custom_name") ||
+      fallbackNick;
+    const playerEmail = auth.currentUser?.email || "Без почты";
 
-      try {
-        await setDoc(
-          doc(db, "users", uid),
-          {
-            playerName,
-            playerEmail,
-            fcmToken,
-            user,
-            habits,
-            inventory,
-            skills,
-            shopItems,
-            history,
-            boss,
-            transactions,
-            journal,
-            tutorials,
-            financialGoals,
-          },
-          { merge: true },
-        );
+    const { changes, snapshot } = diffForSave(
+      {
+        playerName,
+        playerEmail,
+        fcmToken,
+        user,
+        habits,
+        inventory,
+        skills,
+        shopItems,
+        history,
+        boss,
+        transactions,
+        journal,
+        tutorials,
+        financialGoals,
+      },
+      lastSyncedRef.current,
+    );
 
-        await setDoc(
-          doc(db, "leaderboard", uid),
-          {
-            name: playerName,
-            level: Number(user.level) || 1,
-            xp: Number(user.xp) || 0,
-            gold: toMoney(user.gold || 0),
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true },
-        );
-      } catch (error) {
-        console.error("Ошибка синхронизации с облаком:", error);
+    if (Object.keys(changes).length > 0) {
+      const previous = {};
+      for (const field of Object.keys(snapshot)) {
+        previous[field] = lastSyncedRef.current[field];
+        lastSyncedRef.current[field] = snapshot[field];
       }
-    }, 1000);
+      setDoc(doc(db, "users", uid), changes, { merge: true }).catch(
+        (error) => {
+          console.error("Ошибка синхронизации с облаком:", error);
+          // Откатываем отпечатки, чтобы следующее сохранение повторило попытку.
+          for (const field of Object.keys(previous)) {
+            if (lastSyncedRef.current[field] === snapshot[field]) {
+              lastSyncedRef.current[field] = previous[field];
+            }
+          }
+        },
+      );
+    }
 
+    const leaderboardEntry = {
+      name: playerName,
+      level: Number(user.level) || 1,
+      xp: Number(user.xp) || 0,
+      gold: toMoney(user.gold || 0),
+    };
+    const lbFingerprint = stableStringify(leaderboardEntry);
+    if (lbFingerprint !== lastLeaderboardRef.current) {
+      lastLeaderboardRef.current = lbFingerprint;
+      setDoc(
+        doc(db, "leaderboard", uid),
+        { ...leaderboardEntry, updatedAt: new Date().toISOString() },
+        { merge: true },
+      ).catch((error) => {
+        console.error("Ошибка обновления рейтинга:", error);
+        lastLeaderboardRef.current = "";
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (loadingCloud || !user || !uid || !canWrite) return;
+    const saveTimer = setTimeout(() => saveNowRef.current(), 1000);
     return () => clearTimeout(saveTimer);
   }, [
     user,
@@ -287,7 +407,22 @@ export const GameProvider = ({ children, uid }) => {
     fcmToken,
     uid,
     loadingCloud,
+    canWrite,
   ]);
+
+  // Приложение сворачивают или закрывают — сохраняем сразу, не дожидаясь таймера.
+  useEffect(() => {
+    const flush = () => saveNowRef.current();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, []);
 
   // === 4. ЯДРО ПРОГРЕССА И АНТИ-ЧИТ МЕХАНИКИ ===
   const dismissTutorial = (pageId) => {
@@ -869,43 +1004,31 @@ export const GameProvider = ({ children, uid }) => {
   const deleteJournalEntry = (id) =>
     setJournal((prev) => prev.filter((e) => e.id !== id));
 
-  if (loadingCloud) {
+  // Нет данных: показываем понятное сообщение вместо белого экрана.
+  if (!loadingCloud && (loadError || !user)) {
     return (
-      <div
-        style={{
-          background: "#0E1116",
-          minHeight: "100vh",
-          padding: "28px 18px",
-        }}
-      >
-        <div
-          style={{
-            maxWidth: "580px",
-            margin: "0 auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: "16px",
-          }}
-        >
-          <div
-            className="skeleton-box"
-            style={{ height: "54px", width: "100%", borderRadius: "18px" }}
-          />
-          <div
-            className="skeleton-box"
-            style={{ height: "150px", width: "100%", borderRadius: "22px" }}
-          />
-          <div
-            className="skeleton-box"
-            style={{ height: "72px", width: "100%", borderRadius: "18px" }}
-          />
-          <div
-            className="skeleton-box"
-            style={{ height: "72px", width: "100%", borderRadius: "18px" }}
-          />
-        </div>
-      </div>
+      <StatusScreen
+        title="Не получилось загрузить профиль"
+        text={loadError || "Что-то пошло не так при загрузке данных."}
+        actionLabel="Попробовать снова"
+        onAction={() => window.location.reload()}
+      />
     );
+  }
+
+  if (loadingCloud) {
+    if (waitingForServer) {
+      return (
+        <StatusScreen
+          title="Нет связи с сервером"
+          text="Ждём интернет, чтобы загрузить твой профиль. Как только связь появится, всё откроется само."
+          actionLabel="Обновить"
+          onAction={() => window.location.reload()}
+          showSpinner
+        />
+      );
+    }
+    return <LoadingSkeleton />;
   }
 
   return (
@@ -954,3 +1077,108 @@ export const GameProvider = ({ children, uid }) => {
     </GameContext.Provider>
   );
 };
+
+function LoadingSkeleton() {
+  return (
+    <div
+      style={{ background: "#0E1116", minHeight: "100vh", padding: "28px 18px" }}
+    >
+      <div
+        style={{
+          maxWidth: "580px",
+          margin: "0 auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: "16px",
+        }}
+      >
+        <div
+          className="skeleton-box"
+          style={{ height: "54px", width: "100%", borderRadius: "18px" }}
+        />
+        <div
+          className="skeleton-box"
+          style={{ height: "150px", width: "100%", borderRadius: "22px" }}
+        />
+        <div
+          className="skeleton-box"
+          style={{ height: "72px", width: "100%", borderRadius: "18px" }}
+        />
+        <div
+          className="skeleton-box"
+          style={{ height: "72px", width: "100%", borderRadius: "18px" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function StatusScreen({ title, text, actionLabel, onAction, showSpinner }) {
+  return (
+    <div
+      style={{
+        background: "#0E1116",
+        color: "#F1F5F9",
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "24px",
+        fontFamily: "inherit",
+      }}
+    >
+      <div
+        style={{
+          maxWidth: "380px",
+          width: "100%",
+          textAlign: "center",
+          background: "#151921",
+          border: "1px solid rgba(255, 255, 255, 0.07)",
+          borderRadius: "22px",
+          padding: "28px 22px",
+        }}
+      >
+        {showSpinner && (
+          <div
+            className="skeleton-box"
+            style={{
+              width: "44px",
+              height: "44px",
+              borderRadius: "50%",
+              margin: "0 auto 16px",
+            }}
+          />
+        )}
+        <div style={{ fontSize: "18px", fontWeight: 800, marginBottom: "8px" }}>
+          {title}
+        </div>
+        <div
+          style={{
+            fontSize: "14px",
+            lineHeight: 1.5,
+            color: "#8B95A5",
+            marginBottom: "20px",
+          }}
+        >
+          {text}
+        </div>
+        <button
+          onClick={onAction}
+          style={{
+            background: "#10B981",
+            color: "#04130D",
+            border: "none",
+            borderRadius: "14px",
+            padding: "12px 20px",
+            fontSize: "14px",
+            fontWeight: 700,
+            cursor: "pointer",
+            width: "100%",
+          }}
+        >
+          {actionLabel}
+        </button>
+      </div>
+    </div>
+  );
+}

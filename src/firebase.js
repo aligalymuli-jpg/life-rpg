@@ -1,10 +1,17 @@
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
+  connectAuthEmulator,
   GoogleAuthProvider,
   browserPopupRedirectResolver,
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  connectFirestoreEmulator,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 
 // Строгая конфигурация с родным доменом firebaseapp.com (исключает ошибку 400 redirect_uri_mismatch)
 const firebaseConfig = {
@@ -33,4 +40,27 @@ export const popupResolver = browserPopupRedirectResolver;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
-export const db = getFirestore(app);
+// Офлайн-кэш в IndexedDB: приложение открывается без сети, а изменения
+// уходят на сервер, когда связь вернётся. Общий кэш для нескольких вкладок.
+// Если браузер не даёт IndexedDB (приватный режим), работаем без кэша.
+function createDb() {
+  try {
+    return initializeFirestore(app, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+  } catch (error) {
+    console.warn("Офлайн-кэш Firestore недоступен:", error);
+    return getFirestore(app);
+  }
+}
+
+export const db = createDb();
+
+// Локальные эмуляторы (npm run dev:emu): реальные данные игроков не затрагиваются.
+if (import.meta.env.VITE_USE_EMULATORS === "true") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+  console.info("LifeRPG: работаем на локальных эмуляторах Firebase");
+}

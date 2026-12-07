@@ -26,6 +26,7 @@ dist-ssr
 .env.local
 .env.*
 !.env.example
+!.env.emulator
 
 # Firebase CLI cache
 .firebase/
@@ -34,3 +35,7 @@ firestore-debug.log*
 
 # Agent skills (reinstalled from skills-lock.json)
 .agents/
+
+# Firebase emulator data
+.emulator-data/
+firebase-export-*/
